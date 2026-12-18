@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e1b4b" />
+      <stop offset="50%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <linearGradient id="pack" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="50%" stop-color="#ec4899" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+    <linearGradient id="redTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff5c5c" />
+      <stop offset="100%" stop-color="#dc2626" />
+    </linearGradient>
+    <linearGradient id="whiteBot" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e2e8f0" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fde047" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#fde047" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="210" fill="url(#glow)" />
+
+  <!-- Tilted booster pack card silhouette behind Pokéball -->
+  <g transform="rotate(-10 256 256)">
+    <rect x="136" y="76" width="240" height="360" rx="28" fill="url(#pack)" opacity="0.92" />
+    <rect x="148" y="90" width="216" height="332" rx="20" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="5" />
+    <line x1="136" y1="118" x2="376" y2="118" stroke="#fef08a" stroke-width="6" stroke-dasharray="12 10" />
+  </g>
+
+  <!-- Central Pokéball -->
+  <g transform="translate(256 266)">
+    <circle r="118" fill="#0f172a" />
+    <path d="M -104 0 A 104 104 0 0 1 104 0 Z" fill="url(#redTop)" />
+    <path d="M -104 0 A 104 104 0 0 0 104 0 Z" fill="url(#whiteBot)" />
+    <rect x="-108" y="-13" width="216" height="26" fill="#0f172a" />
+    <circle r="38" fill="#0f172a" />
+    <circle r="24" fill="#ffffff" />
+    <circle r="12" fill="#38bdf8" />
+    <!-- Glossy highlight -->
+    <ellipse cx="-38" cy="-54" rx="24" ry="12" transform="rotate(-25 -38 -54)" fill="#ffffff" opacity="0.45" />
+  </g>
+
+  <!-- Sparkles -->
+  <path d="M 412 106 L 420 126 L 440 134 L 420 142 L 412 162 L 404 142 L 384 134 L 404 126 Z" fill="#fde047" />
+  <path d="M 102 364 L 108 378 L 122 384 L 108 390 L 102 404 L 96 390 L 82 384 L 96 378 Z" fill="#38bdf8" />
+</svg>

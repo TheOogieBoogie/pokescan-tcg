@@ -1,0 +1,455 @@
+import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  Wand2,
+  X,
+} from 'lucide-react';
+import type { AppUpdateState } from '../hooks/useAppUpdate';
+import { isNativeCapacitorApp } from '../services/pwaUpdate';
+import { createSaveBackup, validateAndParseSave } from '../services/storage';
+import type {
+  AppSettings,
+  OwnedCard,
+  SaveBackup,
+  ScannedBarcodeRecord,
+} from '../types/tcg';
+
+interface ParentToolsModalProps {
+  open: boolean;
+  settings: AppSettings;
+  hasEnvApiKey: boolean;
+  poolCardCount: number;
+  poolSource: 'api' | 'fallback';
+  poolSyncing: boolean;
+  collection: Record<string, OwnedCard>;
+  scannedBarcodes: Record<string, ScannedBarcodeRecord>;
+  appUpdate: AppUpdateState;
+  onClose: () => void;
+  onSimulateScan: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onRefreshPools: () => Promise<unknown>;
+  onImportBackup: (backup: SaveBackup) => Promise<void>;
+  onResetCollection: () => Promise<void>;
+  onToast: (message: string) => void;
+}
+
+export function ParentToolsModal({
+  open,
+  settings,
+  hasEnvApiKey,
+  poolCardCount,
+  poolSource,
+  poolSyncing,
+  collection,
+  scannedBarcodes,
+  appUpdate,
+  onClose,
+  onSimulateScan,
+  onUpdateSettings,
+  onRefreshPools,
+  onImportBackup,
+  onResetCollection,
+  onToast,
+}: ParentToolsModalProps) {
+  const [apiKeyDraft, setApiKeyDraft] = useState(settings.apiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [updateCheckMsg, setUpdateCheckMsg] = useState('');
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSaveApiKey = async () => {
+    onUpdateSettings({ apiKey: apiKeyDraft.trim() });
+    onToast('API key saved! Refreshing card pool...');
+    await onRefreshPools();
+  };
+
+  const handleExport = () => {
+    const backup = createSaveBackup(collection, scannedBarcodes, settings);
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `pokescan-tcg-backup-${dateStamp}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onToast('Binder backup downloaded!');
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError('');
+    try {
+      const text = await file.text();
+      const parsed = validateAndParseSave(text);
+      await onImportBackup(parsed);
+      const count = Object.keys(parsed.collection).length;
+      onToast(`Restored ${count} unique cards to the binder!`);
+      onClose();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Failed to import JSON file.');
+    }
+  };
+
+  const handleCheckUpdates = async () => {
+    setUpdateCheckMsg('');
+    const found = await appUpdate.checkForUpdate();
+    if (found) {
+      setUpdateCheckMsg('Update ready! Tap "Install Update Now" below.');
+    } else {
+      setUpdateCheckMsg('You are on the latest version.');
+    }
+  };
+
+  const handleReset = async () => {
+    await onResetCollection();
+    setConfirmReset(false);
+    onToast('Collection and scan history cleared.');
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/85 p-3 backdrop-blur-md sm:items-center"
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 30, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-700/80 bg-slate-900 p-5 shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-white">
+                    Parent Tools
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    Settings, testing, backups &amp; over-the-air updates
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Parent Tools"
+                className="rounded-full bg-slate-800 p-1.5 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* 1. Simulate Scan */}
+              <section className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-amber-100">Simulate Scan</h3>
+                    <p className="text-[11px] text-amber-200/75">
+                      Generate a random barcode to test ripping a pack without a camera.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSimulateScan();
+                    }}
+                    className="flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2.5 text-xs font-extrabold text-slate-950 shadow transition active:scale-95 hover:bg-amber-300"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Test Pack
+                  </button>
+                </div>
+              </section>
+
+              {/* 2. Lucky Mode Toggle */}
+              <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-amber-400" />
+                    <h3 className="text-sm font-bold text-white">Pack Pull Odds</h3>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ luckyMode: true })}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                      settings.luckyMode
+                        ? 'border-amber-400/70 bg-amber-400/15 text-amber-100'
+                        : 'border-slate-800 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold">Kid Mode (Lucky)</p>
+                    <p className="mt-0.5 text-[10px] opacity-80">
+                      Guaranteed hit on Slot 5 (45% Holo, 30% EX/V, 18% Ultra, 7% Secret)
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ luckyMode: false })}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                      !settings.luckyMode
+                        ? 'border-sky-400/70 bg-sky-500/15 text-sky-100'
+                        : 'border-slate-800 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold">Classic Mode</p>
+                    <p className="mt-0.5 text-[10px] opacity-80">
+                      Standard TCG odds (60% Rare, 20% Holo, 12% EX/V, 6% Ultra, 2% Secret)
+                    </p>
+                  </button>
+                </div>
+              </section>
+
+              {/* 3. Sound Effects Toggle */}
+              <section className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
+                <div className="flex items-center gap-2.5">
+                  {settings.muted ? (
+                    <VolumeX className="h-4 w-4 text-slate-500" />
+                  ) : (
+                    <Volume2 className="h-4 w-4 text-sky-400" />
+                  )}
+                  <div>
+                    <p className="text-xs font-bold text-white">Sound Effects &amp; Chimes</p>
+                    <p className="text-[11px] text-slate-400">
+                      {settings.muted ? 'Muted' : 'Enabled for pack rips & hits'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ muted: !settings.muted })}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    settings.muted
+                      ? 'bg-slate-800 text-slate-300'
+                      : 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                  }`}
+                >
+                  {settings.muted ? 'Unmute' : 'Mute'}
+                </button>
+              </section>
+
+              {/* 4. Pokémon TCG API Key */}
+              <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <KeyRound className="h-4 w-4 text-indigo-400" />
+                    <h3 className="text-xs font-bold text-white">
+                      Pokémon TCG API Key (Optional)
+                    </h3>
+                  </div>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {poolCardCount} cached ({poolSource})
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Works without a key, or add a free key from dev.pokemontcg.io to avoid rate limits.
+                  {hasEnvApiKey && !settings.apiKey && ' (Using build env key)'}
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={apiKeyDraft}
+                      onChange={(e) => setApiKeyDraft(e.target.value)}
+                      placeholder="Paste X-Api-Key..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-3 pr-9 text-xs text-white placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((s) => !s)}
+                      aria-label={showKey ? 'Hide key' : 'Show key'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                    >
+                      {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={poolSyncing}
+                    onClick={handleSaveApiKey}
+                    className="flex shrink-0 items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-bold text-white transition active:scale-95 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${poolSyncing ? 'animate-spin' : ''}`} />
+                    Save
+                  </button>
+                </div>
+              </section>
+
+              {/* 5. App Updates (OTA for Web PWA / GitHub Releases note for Native APK) */}
+              <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3.5">
+                {isNativeCapacitorApp() ? (
+                  <div>
+                    <h3 className="text-xs font-bold text-emerald-100">
+                      Standalone Android APK
+                    </h3>
+                    <p className="font-mono text-[10px] text-emerald-300/80">
+                      Installed: v{appUpdate.currentVersion}
+                    </p>
+                    <p className="mt-1.5 text-[11px] text-slate-300">
+                      New APKs are auto-built on GitHub Releases with the same signing key, so installing a newer APK upgrades in place without erasing her binder.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-emerald-100">
+                          App Updates (Over-the-Air)
+                        </h3>
+                        <p className="font-mono text-[10px] text-emerald-300/80">
+                          Installed: v{appUpdate.currentVersion}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={appUpdate.checking}
+                        onClick={handleCheckUpdates}
+                        className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 transition active:scale-95 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${appUpdate.checking ? 'animate-spin' : ''}`}
+                        />
+                        Check
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-slate-300">
+                      Updates install automatically in place without reinstalling from the home screen—her binder &amp; barcodes are never erased.
+                    </p>
+                    {updateCheckMsg && (
+                      <p className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {updateCheckMsg}
+                      </p>
+                    )}
+                    {appUpdate.updateAvailable && (
+                      <button
+                        type="button"
+                        onClick={appUpdate.applyUpdate}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-400 py-2.5 text-xs font-extrabold text-slate-950 shadow transition active:scale-95"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Install Update Now
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
+
+              {/* 6. Export / Import Save (JSON) */}
+              <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <h3 className="text-xs font-bold text-white">Backup &amp; Transfer Binder</h3>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Export or restore her collection &amp; scanned barcode history as a JSON file.
+                </p>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-200 transition active:scale-95 hover:border-slate-500"
+                  >
+                    <Download className="h-3.5 w-3.5 text-sky-400" />
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-200 transition active:scale-95 hover:border-slate-500"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-amber-400" />
+                    Import JSON
+                  </button>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+                {importError && (
+                  <p className="mt-2 text-xs font-medium text-rose-400">{importError}</p>
+                )}
+              </section>
+
+              {/* 7. Reset Collection (Protected) */}
+              <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-3.5">
+                {!confirmReset ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-bold text-rose-200">Reset Collection</h3>
+                      <p className="text-[11px] text-rose-300/70">
+                        Clears all cards and scanned barcode history.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(true)}
+                      className="flex shrink-0 items-center gap-1 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200 transition active:scale-95 hover:bg-rose-500/25"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Reset
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-bold text-rose-200">
+                      Are you sure? This permanently erases all {Object.keys(collection).length} unique cards and {Object.keys(scannedBarcodes).length} scanned barcodes.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReset(false)}
+                        className="rounded-xl border border-slate-700 bg-slate-800 py-2 text-xs font-bold text-slate-200"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleReset}
+                        className="rounded-xl bg-rose-600 py-2 text-xs font-extrabold text-white shadow"
+                      >
+                        Yes, Erase All
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
