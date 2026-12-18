@@ -79,6 +79,7 @@ export interface AppSettings {
   muted: boolean;
   hapticsEnabled: boolean;
   apiKey: string;
+  githubToken: string;
 }
 
 export type MissionKind =

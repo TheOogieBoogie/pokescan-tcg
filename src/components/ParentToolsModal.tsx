@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   Database,
   Download,
+  ExternalLink,
+  KeyRound,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -72,6 +74,8 @@ export function ParentToolsModal({
   const [confirmReset, setConfirmReset] = useState(false);
   const [importError, setImportError] = useState('');
   const [updateCheckMsg, setUpdateCheckMsg] = useState('');
+  const [showTokenBox, setShowTokenBox] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState(settings.githubToken);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -122,9 +126,21 @@ export function ParentToolsModal({
     setUpdateCheckMsg('');
     const found = await appUpdate.checkForUpdate();
     if (found) {
-      setUpdateCheckMsg('Update ready! Tap "Install Update Now" below.');
-    } else {
+      setUpdateCheckMsg('Update ready! Tap "Download & Install" below.');
+    } else if (!appUpdate.errorMessage) {
       setUpdateCheckMsg('You are on the latest version.');
+    }
+  };
+
+  const handleSaveGithubToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = tokenDraft.trim();
+    onUpdateSettings({ githubToken: cleaned });
+    setUpdateCheckMsg('');
+    onToast(cleaned ? 'GitHub token saved!' : 'GitHub token cleared.');
+    const found = await appUpdate.checkForUpdate(cleaned);
+    if (found) {
+      setUpdateCheckMsg('Update ready! Tap "Download & Install" below.');
     }
   };
 
@@ -331,19 +347,135 @@ export function ParentToolsModal({
                 </button>
               </section>
 
-              {/* 5. App Updates (OTA for Web PWA / GitHub Releases note for Native APK) */}
+              {/* 5. App Updates (GitHub Releases In-App Updater for Android APK / OTA for Web PWA) */}
               <section className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3.5">
                 {isNativeCapacitorApp() ? (
                   <div>
-                    <h3 className="text-xs font-bold text-emerald-100">
-                      Standalone Android APK
-                    </h3>
-                    <p className="font-mono text-[10px] text-emerald-300/80">
-                      Installed: v{appUpdate.currentVersion}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-emerald-100">
+                          App Updates (GitHub Releases)
+                        </h3>
+                        <p className="font-mono text-[10px] text-emerald-300/80">
+                          Installed: v{appUpdate.currentVersion}
+                          {appUpdate.latestVersion
+                            ? ` · Latest: v${appUpdate.latestVersion}`
+                            : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={appUpdate.checking || appUpdate.downloading}
+                        onClick={handleCheckUpdates}
+                        className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-200 transition active:scale-95 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${appUpdate.checking ? 'animate-spin' : ''}`}
+                        />
+                        Check
+                      </button>
+                    </div>
+
                     <p className="mt-1.5 text-[11px] text-slate-300">
-                      New APKs are auto-built on GitHub Releases with the same signing key, so installing a newer APK upgrades in place without erasing her binder.
+                      Checks GitHub Releases for newer signed APKs and installs them in place without erasing her binder or scanned barcodes.
                     </p>
+
+                    {updateCheckMsg && !appUpdate.errorMessage && (
+                      <p className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        {updateCheckMsg}
+                      </p>
+                    )}
+
+                    {appUpdate.permissionRequired && (
+                      <p className="mt-2 rounded-xl border border-amber-400/40 bg-amber-400/10 p-2 text-[11px] font-semibold text-amber-200">
+                        Enable &ldquo;Allow from this source&rdquo; in Android Settings, then tap Install again — the APK is already downloaded!
+                      </p>
+                    )}
+
+                    {appUpdate.errorMessage && (
+                      <p className="mt-2 text-[11px] font-medium text-amber-300">
+                        {appUpdate.errorMessage}
+                      </p>
+                    )}
+
+                    {appUpdate.downloading && (
+                      <div className="mt-2.5 space-y-1">
+                        <div className="flex justify-between text-[10px] font-bold text-emerald-200">
+                          <span>Downloading PokeScan-TCG.apk...</span>
+                          <span>{appUpdate.downloadPercent}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-150"
+                            style={{ width: `${Math.max(4, appUpdate.downloadPercent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {appUpdate.updateAvailable && (
+                      <button
+                        type="button"
+                        disabled={appUpdate.downloading}
+                        onClick={() => void appUpdate.applyUpdate()}
+                        className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-400 py-2.5 text-xs font-extrabold text-slate-950 shadow transition active:scale-95 disabled:opacity-60"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {appUpdate.downloading
+                          ? `Downloading (${appUpdate.downloadPercent}%)...`
+                          : appUpdate.permissionRequired
+                            ? 'Install Downloaded APK'
+                            : `Download & Install v${appUpdate.latestVersion ?? 'Latest'}`}
+                      </button>
+                    )}
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-500/20 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowTokenBox((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-white"
+                      >
+                        <KeyRound className="h-3 w-3 text-amber-400" />
+                        {settings.githubToken
+                          ? 'Private Repo Token (Saved)'
+                          : 'Private Repo Token (Optional)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void appUpdate.openReleases()}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300 hover:text-emerald-200"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Open GitHub Releases
+                      </button>
+                    </div>
+
+                    {(showTokenBox || appUpdate.authRequired) && (
+                      <form
+                        onSubmit={handleSaveGithubToken}
+                        className="mt-2.5 space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
+                      >
+                        <p className="text-[10px] leading-relaxed text-slate-400">
+                          Only needed if your GitHub repo is private. Paste a fine-grained token with <span className="font-semibold text-slate-200">Contents: Read-only</span> access. Stored only on this device.
+                        </p>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="password"
+                            value={tokenDraft}
+                            onChange={(e) => setTokenDraft(e.target.value)}
+                            placeholder="github_pat_..."
+                            className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-extrabold text-slate-950"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 ) : (
                   <>

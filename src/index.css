@@ -200,8 +200,3 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
-
-/* Silhouette mode for "Who's That Pokémon?" quiz */
-.quiz-silhouette {
-  filter: brightness(0) contrast(1.4);
-}

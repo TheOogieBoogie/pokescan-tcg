@@ -343,7 +343,7 @@ export function ScannerView({
       : 100;
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5 px-4 pb-24 pt-3">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5 px-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] pt-3">
       {/* Unopened Pending Pack Banner */}
       {pendingPack && (
         <motion.button

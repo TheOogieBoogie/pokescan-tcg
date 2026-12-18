@@ -96,7 +96,7 @@ export function PlayHubView({
   const quizBonusAvailable = dailyProgress.quizBonusClaimedDate !== getLocalDateKey();
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pb-24 pt-3">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] pt-3">
       {/* Top Segmented Switcher */}
       <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/90 p-1.5">
         <button

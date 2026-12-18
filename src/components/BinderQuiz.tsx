@@ -223,7 +223,7 @@ export function BinderQuiz({
             }`}
           >
             <HelpCircle className="h-3.5 w-3.5" />
-            Silhouette
+            Who&apos;s That?
           </button>
           <button
             type="button"
@@ -295,32 +295,41 @@ export function BinderQuiz({
               Guess this card from your Binder!
             </p>
 
-            {/* Artwork frame: crops/masks the card's top title bar & bottom text in silhouette mode so the name never leaks */}
-            <div className="relative my-4 flex h-56 w-52 items-center justify-center overflow-hidden rounded-2xl border border-sky-400/30 bg-gradient-to-br from-sky-500/25 via-indigo-900/70 to-amber-500/20 p-3 shadow-inner">
-              {answered ? (
+            {/* Mystery Card Art frame: crops cleanly to the Pokémon illustration window (hides name bar & bottom text) */}
+            {answered ? (
+              <div className="my-4 flex h-60 w-52 items-center justify-center rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-sky-500/20 via-indigo-900/60 to-amber-500/20 p-2.5 shadow-inner">
                 <motion.img
                   key={`reveal-${activeQuestion.target.id}`}
-                  initial={{ scale: 0.85, opacity: 0 }}
+                  initial={{ scale: 0.86, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  src={activeQuestion.target.images.large || activeQuestion.target.images.small}
+                  src={
+                    activeQuestion.target.images.large ||
+                    activeQuestion.target.images.small
+                  }
                   alt={activeQuestion.target.name}
-                  className="h-full w-auto rounded-lg object-contain shadow-xl"
+                  className="h-full w-auto rounded-xl object-contain shadow-xl"
                 />
-              ) : (
-                <div className="relative h-40 w-44 overflow-hidden rounded-xl border border-white/10 bg-sky-200/15 shadow-inner">
-                  {/* Framed tightly on the central Pokémon illustration window (hides top name bar & bottom attacks) */}
-                  <img
-                    src={activeQuestion.target.images.small}
-                    alt="Mystery Pokémon silhouette"
-                    draggable={false}
-                    className="quiz-silhouette pointer-events-none absolute left-1/2 top-[13%] w-[124%] max-w-none -translate-x-1/2 select-none"
-                  />
-                  {/* Extra top/bottom soft scrim guarantees name header is 100% obscured */}
-                  <div className="pointer-events-none absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-slate-950/90 to-transparent" />
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-slate-950/90 to-transparent" />
-                </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="relative my-4 aspect-[16/10] w-full max-w-[260px] overflow-hidden rounded-2xl border border-sky-400/40 bg-slate-950 shadow-xl ring-1 ring-white/10">
+                <img
+                  src={
+                    activeQuestion.target.images.large ||
+                    activeQuestion.target.images.small
+                  }
+                  alt="Mystery Pokémon card artwork"
+                  draggable={false}
+                  style={{ width: '118%', left: '-9%', top: '-38.5%' }}
+                  className="pointer-events-none absolute max-w-none select-none"
+                />
+                {/* Subtle edge vignettes */}
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-2.5 bg-gradient-to-b from-slate-950/75 to-transparent" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-gradient-to-t from-slate-950/80 to-transparent" />
+                <span className="pointer-events-none absolute bottom-2 right-2 rounded-full border border-white/15 bg-slate-950/80 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-sky-200 backdrop-blur-sm">
+                  Mystery Art
+                </span>
+              </div>
+            )}
 
             {/* 4 Name Choices */}
             <div className="grid w-full grid-cols-2 gap-2">

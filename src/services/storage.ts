@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   muted: false,
   hapticsEnabled: true,
   apiKey: '',
+  githubToken: '',
 };
 
 export const DEFAULT_EXTRAS: PlayerExtras = {
@@ -48,6 +49,7 @@ export function loadSettings(): AppSettings {
       hapticsEnabled:
         typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      githubToken: typeof parsed.githubToken === 'string' ? parsed.githubToken : '',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

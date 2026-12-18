@@ -134,7 +134,7 @@ export function BinderView({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5 px-4 pb-24 pt-3">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5 px-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] pt-3">
       {/* Stats Banner */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 px-3 py-2.5 text-center">

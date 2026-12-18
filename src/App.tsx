@@ -91,7 +91,7 @@ export function App() {
   mutedRef.current = settings.muted;
   hapticsRef.current = settings.hapticsEnabled;
 
-  const appUpdate = useAppUpdate();
+  const appUpdate = useAppUpdate(settings.githubToken);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('scan');
   const [activePack, setActivePack] = useState<BoosterPack | null>(null);
@@ -245,12 +245,16 @@ export function App() {
         onOpenParentTools={() => setParentToolsOpen(true)}
       />
 
-      {/* Non-intrusive OTA update banner (suppressed while ripping a pack) */}
+      {/* Non-intrusive OTA / GitHub Release update banner (suppressed while ripping a pack) */}
       <UpdateBanner
         visible={
           appUpdate.updateAvailable && !appUpdate.bannerDismissed && !activePack
         }
-        onUpdate={appUpdate.applyUpdate}
+        latestVersion={appUpdate.latestVersion}
+        downloading={appUpdate.downloading}
+        downloadPercent={appUpdate.downloadPercent}
+        permissionRequired={appUpdate.permissionRequired}
+        onUpdate={() => void appUpdate.applyUpdate()}
         onDismiss={appUpdate.dismissBanner}
       />
 
@@ -391,7 +395,7 @@ export function App() {
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 16, opacity: 0 }}
-            className="pointer-events-none fixed bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 truncate rounded-full border border-amber-400/40 bg-slate-900/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
+            className="pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-50 max-w-[90vw] -translate-x-1/2 truncate rounded-full border border-amber-400/40 bg-slate-900/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
           >
             {toast}
           </motion.div>
