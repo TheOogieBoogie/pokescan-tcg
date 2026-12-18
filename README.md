@@ -11,7 +11,7 @@ npm run dev
 
 *(On Windows PowerShell with restricted script policy, use `npm.cmd` and `npx.cmd`.)*
 
-Optional: copy `.env.example` to `.env` and add a free `VITE_POKEMONTCG_API_KEY` from [dev.pokemontcg.io](https://dev.pokemontcg.io/) (or enter it in **Parent Tools** inside the app by holding the gear icon for 1.5 seconds).
+Card data and high-resolution artwork are powered by the free, open-source **[TCGdex API v2](https://www.tcgdex.dev/)** (`api.tcgdex.net` / `assets.tcgdex.net`) — **no API key is required**. Hold the gear icon for 1.5 seconds to open **Parent Tools** (Simulate Scan, Kid/Classic odds, Refresh Card Pool, JSON Backup/Restore, and Reset).
 
 ## Standalone Android APK (Auto-Built on GitHub Actions)
 

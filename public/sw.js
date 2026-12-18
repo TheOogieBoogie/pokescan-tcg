@@ -52,17 +52,18 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never cache update manifests, service worker script, or Pokémon TCG API calls
+  // Never cache update manifests, service worker script, or TCG API calls
   if (
     url.pathname === '/version.json' ||
     url.pathname === '/sw.js' ||
+    url.hostname === 'api.tcgdex.net' ||
     url.hostname === 'api.pokemontcg.io'
   ) {
     return;
   }
 
   // Cache-first for Pokémon card artwork so the binder loads fast and works offline
-  if (url.hostname === 'images.pokemontcg.io') {
+  if (url.hostname === 'assets.tcgdex.net' || url.hostname === 'images.pokemontcg.io') {
     event.respondWith(
       caches.open(IMAGE_CACHE).then(async (cache) => {
         const cached = await cache.match(request);

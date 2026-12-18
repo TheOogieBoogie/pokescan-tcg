@@ -94,15 +94,18 @@ export const RARITY_META: Record<RarityTier, RarityMeta> = {
 
 export function classifyRarity(rarityStr?: string): RarityTier {
   const r = (rarityStr || '').toLowerCase().trim();
-  if (!r || r === 'common') return 'common';
-  if (r === 'uncommon') return 'uncommon';
+  if (!r || r === 'common' || r === 'one diamond') return 'common';
+  if (r === 'uncommon' || r === 'two diamond') return 'uncommon';
   if (
     r.includes('hyper') ||
     r.includes('secret') ||
     r.includes('special illustration') ||
     r.includes('rainbow') ||
     r.includes('gold') ||
-    r.includes('ace spec')
+    r.includes('ace spec') ||
+    r.includes('crown') ||
+    r.includes('black white rare') ||
+    r === 'three star'
   ) {
     return 'secret_rare';
   }
@@ -112,7 +115,10 @@ export function classifyRarity(rarityStr?: string): RarityTier {
     r.includes('trainer gallery') ||
     r.includes('radiant') ||
     r.includes('amazing') ||
-    r.includes('shiny ultra')
+    r.includes('shiny ultra') ||
+    r.includes('mega attack') ||
+    r.includes('full art') ||
+    r === 'two star'
   ) {
     return 'ultra_rare';
   }
@@ -123,13 +129,23 @@ export function classifyRarity(rarityStr?: string): RarityTier {
     r.includes('vmax') ||
     r.includes('vstar') ||
     r.includes('holo v') ||
+    r.includes('holo rare v') ||
+    r.includes('shiny rare v') ||
+    r.includes('four diamond') ||
     r.includes('break') ||
     r.includes('prime') ||
     r.includes('legend')
   ) {
     return 'double_rare';
   }
-  if (r.includes('holo') || r.includes('shiny') || r.includes('prism') || r.includes('promo')) {
+  if (
+    r.includes('holo') ||
+    r.includes('shiny') ||
+    r.includes('prism') ||
+    r.includes('promo') ||
+    r === 'one star' ||
+    r === 'three diamond'
+  ) {
     return 'rare_holo';
   }
   if (r.includes('rare')) return 'rare';

@@ -2,10 +2,8 @@ import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
+  Database,
   Download,
-  Eye,
-  EyeOff,
-  KeyRound,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -29,7 +27,6 @@ import type {
 interface ParentToolsModalProps {
   open: boolean;
   settings: AppSettings;
-  hasEnvApiKey: boolean;
   poolCardCount: number;
   poolSource: 'api' | 'fallback';
   poolSyncing: boolean;
@@ -48,7 +45,6 @@ interface ParentToolsModalProps {
 export function ParentToolsModal({
   open,
   settings,
-  hasEnvApiKey,
   poolCardCount,
   poolSource,
   poolSyncing,
@@ -63,18 +59,15 @@ export function ParentToolsModal({
   onResetCollection,
   onToast,
 }: ParentToolsModalProps) {
-  const [apiKeyDraft, setApiKeyDraft] = useState(settings.apiKey);
-  const [showKey, setShowKey] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [importError, setImportError] = useState('');
   const [updateCheckMsg, setUpdateCheckMsg] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSaveApiKey = async () => {
-    onUpdateSettings({ apiKey: apiKeyDraft.trim() });
-    onToast('API key saved! Refreshing card pool...');
+  const handleRefreshPool = async () => {
     await onRefreshPools();
+    onToast('Fresh Pokémon card pool loaded from TCGdex!');
   };
 
   const handleExport = () => {
@@ -260,51 +253,31 @@ export function ParentToolsModal({
                 </button>
               </section>
 
-              {/* 4. Pokémon TCG API Key */}
+              {/* 4. Card Database (TCGdex — Free & Open Source) */}
               <section className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <KeyRound className="h-4 w-4 text-indigo-400" />
+                    <Database className="h-4 w-4 text-indigo-400" />
                     <h3 className="text-xs font-bold text-white">
-                      Pokémon TCG API Key (Optional)
+                      Card Database (TCGdex)
                     </h3>
                   </div>
                   <span className="text-[10px] font-semibold text-slate-400">
-                    {poolCardCount} cached ({poolSource})
+                    {poolCardCount} cached ({poolSource === 'api' ? 'live' : 'starter'})
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-400">
-                  Works without a key, or add a free key from dev.pokemontcg.io to avoid rate limits.
-                  {hasEnvApiKey && !settings.apiKey && ' (Using build env key)'}
+                  Powered by TCGdex API v2 — 100% free &amp; open-source with no API key required. Tap refresh anytime to load a brand-new mix of Pokémon cards.
                 </p>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={showKey ? 'text' : 'password'}
-                      value={apiKeyDraft}
-                      onChange={(e) => setApiKeyDraft(e.target.value)}
-                      placeholder="Paste X-Api-Key..."
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-3 pr-9 text-xs text-white placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowKey((s) => !s)}
-                      aria-label={showKey ? 'Hide key' : 'Show key'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
-                    >
-                      {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={poolSyncing}
-                    onClick={handleSaveApiKey}
-                    className="flex shrink-0 items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-bold text-white transition active:scale-95 disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${poolSyncing ? 'animate-spin' : ''}`} />
-                    Save
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  disabled={poolSyncing}
+                  onClick={handleRefreshPool}
+                  className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-500 py-2 text-xs font-bold text-white transition active:scale-95 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${poolSyncing ? 'animate-spin' : ''}`} />
+                  {poolSyncing ? 'Refreshing Card Pool...' : 'Refresh Card Pool Now'}
+                </button>
               </section>
 
               {/* 5. App Updates (OTA for Web PWA / GitHub Releases note for Native APK) */}

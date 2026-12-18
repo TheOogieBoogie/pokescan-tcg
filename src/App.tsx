@@ -34,7 +34,6 @@ export function App() {
     refreshPools,
     importBackup,
     resetCollection,
-    hasEnvApiKey,
   } = useCollection();
 
   const appUpdate = useAppUpdate();
@@ -178,7 +177,6 @@ export function App() {
       <ParentToolsModal
         open={parentToolsOpen}
         settings={settings}
-        hasEnvApiKey={hasEnvApiKey}
         poolCardCount={poolCardCount}
         poolSource={cardPools.source}
         poolSyncing={poolSyncing}

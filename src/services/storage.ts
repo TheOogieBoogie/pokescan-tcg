@@ -11,7 +11,7 @@ import type {
 const KEY_COLLECTION = 'pokescan_collection_v1';
 const KEY_BARCODES = 'pokescan_barcodes_v1';
 const KEY_PENDING_PACK = 'pokescan_pending_pack_v1';
-const KEY_CARD_POOLS = 'pokescan_card_pools_v1';
+const KEY_CARD_POOLS = 'pokescan_card_pools_v2_tcgdex';
 const LS_SETTINGS = 'pokescan_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {

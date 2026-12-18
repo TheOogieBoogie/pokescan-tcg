@@ -3,162 +3,225 @@ import type { CardPoolKey, CardPools, PokemonCard } from '../types/tcg';
 import { classifyRarity } from '../utils/rarity';
 import { loadCachedCardPools, saveCachedCardPools } from './storage';
 
-const API_BASE = 'https://api.pokemontcg.io/v2/cards';
+const TCGDEX_API_BASE = 'https://api.tcgdex.net/v2/en';
 const POOL_MAX_AGE_MS = 1000 * 60 * 60 * 24; // 24 hours
-const FETCH_TIMEOUT_MS = 12000;
+const FETCH_TIMEOUT_MS = 10000;
+const HYDRATE_CONCURRENCY = 8;
 
-interface ApiCardRaw {
+interface TcgdexCardBrief {
   id: string;
+  localId?: string;
   name: string;
-  supertype?: string;
-  subtypes?: string[];
-  hp?: string;
-  types?: string[];
+  image?: string;
+}
+
+interface TcgdexCardFull {
+  id: string;
+  localId?: string;
+  name: string;
+  category?: string;
+  illustrator?: string;
+  image?: string;
   rarity?: string;
-  number?: string;
-  artist?: string;
+  hp?: number | string;
+  types?: string[];
+  stage?: string;
+  suffix?: string;
   set?: {
     id?: string;
     name?: string;
-    series?: string;
-    printedTotal?: number;
-  };
-  images?: {
-    small?: string;
-    large?: string;
+    cardCount?: {
+      official?: number;
+      total?: number;
+    };
   };
 }
 
 interface PoolQueryConfig {
   key: CardPoolKey;
-  query: string;
+  rarities: string[];
   maxPage: number;
-  pageSize: number;
+  targetCount: number;
 }
 
 const POOL_QUERIES: PoolQueryConfig[] = [
   {
     key: 'commonUncommon',
-    query: 'supertype:Pokémon (rarity:Common OR rarity:Uncommon)',
-    maxPage: 8,
-    pageSize: 60,
+    rarities: ['Common', 'Uncommon'],
+    maxPage: 25,
+    targetCount: 24,
   },
   {
     key: 'uncommonRare',
-    query: 'supertype:Pokémon (rarity:Uncommon OR rarity:Rare)',
-    maxPage: 6,
-    pageSize: 60,
+    rarities: ['Uncommon', 'Rare'],
+    maxPage: 18,
+    targetCount: 20,
   },
   {
     key: 'rareHolo',
-    query: 'supertype:Pokémon (rarity:"Rare Holo" OR rarity:"Rare Shiny")',
-    maxPage: 5,
-    pageSize: 60,
+    rarities: ['Holo Rare', 'Rare Holo', 'Shiny rare'],
+    maxPage: 10,
+    targetCount: 20,
   },
   {
     key: 'doubleRareEx',
-    query:
-      'supertype:Pokémon (rarity:"Double Rare" OR rarity:"Rare Holo EX" OR rarity:"Rare Holo GX" OR rarity:"Rare Holo V" OR rarity:"Rare Holo VMAX" OR rarity:"Rare Holo VSTAR")',
-    maxPage: 4,
-    pageSize: 60,
+    rarities: ['Double rare', 'Holo Rare V', 'Holo Rare VMAX', 'Holo Rare VSTAR'],
+    maxPage: 8,
+    targetCount: 20,
   },
   {
     key: 'illustrationUltra',
-    query:
-      'supertype:Pokémon (rarity:"Illustration Rare" OR rarity:"Ultra Rare" OR rarity:"Rare Ultra" OR rarity:"Trainer Gallery Rare Holo")',
-    maxPage: 4,
-    pageSize: 60,
+    rarities: ['Illustration rare', 'Ultra Rare', 'Radiant Rare', 'Amazing Rare'],
+    maxPage: 8,
+    targetCount: 20,
   },
   {
     key: 'hyperSecret',
-    query:
-      'supertype:Pokémon (rarity:"Hyper Rare" OR rarity:"Special Illustration Rare" OR rarity:"Rare Secret" OR rarity:"Rare Rainbow")',
-    maxPage: 3,
-    pageSize: 50,
+    rarities: ['Special illustration rare', 'Hyper rare', 'Secret Rare', 'Mega Hyper Rare'],
+    maxPage: 5,
+    targetCount: 16,
   },
 ];
 
-function mapRawCard(raw: ApiCardRaw): PokemonCard | null {
-  if (!raw.id || !raw.name || !raw.images?.small) return null;
+async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`TCGdex HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function inferSeries(setId: string): string {
+  const lower = setId.toLowerCase();
+  if (lower.startsWith('sv')) return 'Scarlet & Violet';
+  if (lower.startsWith('me')) return 'Mega Evolution';
+  if (lower.startsWith('swsh')) return 'Sword & Shield';
+  if (lower.startsWith('sm')) return 'Sun & Moon';
+  if (lower.startsWith('xy')) return 'XY';
+  if (lower.startsWith('bw')) return 'Black & White';
+  return 'Pokémon TCG';
+}
+
+function mapFullCard(raw: TcgdexCardFull): PokemonCard | null {
+  if (!raw.id || !raw.name || !raw.image) return null;
   const rarity = raw.rarity || 'Common';
+  const setId = raw.set?.id || raw.id.split('-')[0] || 'unknown';
+  const subtypes: string[] = [];
+  if (raw.stage) subtypes.push(raw.stage);
+  if (raw.suffix) subtypes.push(raw.suffix);
+
   return {
     id: raw.id,
     name: raw.name,
-    supertype: raw.supertype || 'Pokémon',
-    subtypes: raw.subtypes,
-    hp: raw.hp,
+    supertype: raw.category === 'Pokemon' ? 'Pokémon' : raw.category || 'Pokémon',
+    subtypes: subtypes.length > 0 ? subtypes : undefined,
+    hp: raw.hp !== undefined && raw.hp !== null ? String(raw.hp) : undefined,
     types: raw.types && raw.types.length > 0 ? raw.types : ['Colorless'],
     rarity,
     rarityTier: classifyRarity(rarity),
-    number: raw.number || '?',
-    artist: raw.artist,
+    number: raw.localId || raw.id.split('-')[1] || '?',
+    artist: raw.illustrator,
     set: {
-      id: raw.set?.id || 'unknown',
+      id: setId,
       name: raw.set?.name || 'Pokémon TCG',
-      series: raw.set?.series || 'Classic',
-      printedTotal: raw.set?.printedTotal,
+      series: inferSeries(setId),
+      printedTotal: raw.set?.cardCount?.official,
     },
     images: {
-      small: raw.images.small,
-      large: raw.images.large || raw.images.small,
+      small: `${raw.image}/low.webp`,
+      large: `${raw.image}/high.webp`,
     },
   };
 }
 
-async function fetchPoolFromApi(
-  config: PoolQueryConfig,
-  apiKey: string
-): Promise<PokemonCard[]> {
-  const page = Math.floor(Math.random() * config.maxPage) + 1;
-  const params = new URLSearchParams({
-    q: config.query,
-    page: String(page),
-    pageSize: String(config.pageSize),
-    select: 'id,name,supertype,subtypes,hp,types,rarity,number,artist,images,set',
-  });
+async function fetchBriefListForRarity(
+  rarity: string,
+  maxPage: number
+): Promise<TcgdexCardBrief[]> {
+  const page = Math.floor(Math.random() * maxPage) + 1;
+  const makeUrl = (p: number) =>
+    `${TCGDEX_API_BASE}/cards?rarity=eq:${encodeURIComponent(
+      rarity
+    )}&category=eq:Pokemon&image=notnull:&pagination:page=${p}&pagination:itemsPerPage=40`;
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-  try {
-    const headers: Record<string, string> = {};
-    if (apiKey) {
-      headers['X-Api-Key'] = apiKey;
+  let list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(page));
+  if (!Array.isArray(list) || list.length === 0) {
+    if (page > 1) {
+      list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(1));
     }
+  }
+  return Array.isArray(list) ? list.filter((c) => Boolean(c.id && c.image)) : [];
+}
 
-    const response = await fetch(`${API_BASE}?${params.toString()}`, {
-      headers,
-      signal: controller.signal,
-    });
+async function hydrateIds(ids: string[]): Promise<PokemonCard[]> {
+  const results: PokemonCard[] = [];
+  let cursor = 0;
 
-    if (!response.ok) {
-      throw new Error(`API HTTP ${response.status}`);
-    }
-
-    const payload = (await response.json()) as { data?: ApiCardRaw[] };
-    const mapped = (payload.data || [])
-      .map(mapRawCard)
-      .filter((c): c is PokemonCard => c !== null);
-
-    // If random page returned empty, fallback to page 1
-    if (mapped.length === 0 && page > 1) {
-      params.set('page', '1');
-      const retryRes = await fetch(`${API_BASE}?${params.toString()}`, {
-        headers,
-        signal: controller.signal,
-      });
-      if (retryRes.ok) {
-        const retryPayload = (await retryRes.json()) as { data?: ApiCardRaw[] };
-        return (retryPayload.data || [])
-          .map(mapRawCard)
-          .filter((c): c is PokemonCard => c !== null);
+  async function worker() {
+    while (cursor < ids.length) {
+      const idx = cursor++;
+      const id = ids[idx];
+      try {
+        const raw = await fetchJsonWithTimeout<TcgdexCardFull>(
+          `${TCGDEX_API_BASE}/cards/${encodeURIComponent(id)}`
+        );
+        const mapped = mapFullCard(raw);
+        if (mapped) results.push(mapped);
+      } catch {
+        // Skip individual failed card hydration
       }
     }
-
-    return mapped;
-  } finally {
-    window.clearTimeout(timer);
   }
+
+  const workers = Array.from(
+    { length: Math.min(HYDRATE_CONCURRENCY, ids.length) },
+    () => worker()
+  );
+  await Promise.all(workers);
+  return results;
+}
+
+async function fetchPoolFromTcgdex(config: PoolQueryConfig): Promise<PokemonCard[]> {
+  // Pick up to 2 rarities from this tier for variety
+  const chosenRarities = shuffle(config.rarities).slice(0, Math.min(2, config.rarities.length));
+  const briefBatches = await Promise.allSettled(
+    chosenRarities.map((r) => fetchBriefListForRarity(r, config.maxPage))
+  );
+
+  const seen = new Set<string>();
+  const briefCards: TcgdexCardBrief[] = [];
+  for (const res of briefBatches) {
+    if (res.status === 'fulfilled') {
+      for (const c of res.value) {
+        if (!seen.has(c.id)) {
+          seen.add(c.id);
+          briefCards.push(c);
+        }
+      }
+    }
+  }
+
+  if (briefCards.length === 0) return [];
+  const sampledIds = shuffle(briefCards)
+    .slice(0, config.targetCount)
+    .map((c) => c.id);
+
+  return hydrateIds(sampledIds);
 }
 
 export function getPoolTotalCount(pools: CardPools): number {
@@ -203,23 +266,20 @@ export function mergeWithFallback(pools: Partial<CardPools> | null): CardPools {
   };
 }
 
-export async function prefetchCardPools(
-  apiKey: string,
-  forceRefresh = false
-): Promise<CardPools> {
+export async function prefetchCardPools(forceRefresh = false): Promise<CardPools> {
   const cached = await loadCachedCardPools();
   const isFresh =
     cached &&
     cached.source === 'api' &&
     Date.now() - cached.updatedAt < POOL_MAX_AGE_MS &&
-    getPoolTotalCount(cached) >= 120;
+    getPoolTotalCount(cached) >= 80;
 
   if (isFresh && !forceRefresh) {
     return mergeWithFallback(cached);
   }
 
   const results = await Promise.allSettled(
-    POOL_QUERIES.map((cfg) => fetchPoolFromApi(cfg, apiKey))
+    POOL_QUERIES.map((cfg) => fetchPoolFromTcgdex(cfg))
   );
 
   let anySuccess = false;

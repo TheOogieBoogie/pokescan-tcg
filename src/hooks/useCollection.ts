@@ -3,7 +3,6 @@ import { FALLBACK_CARD_POOLS } from '../data/fallbackCards';
 import { getPoolTotalCount, prefetchCardPools } from '../services/pokemonApi';
 import {
   DEFAULT_SETTINGS,
-  getEffectiveApiKey,
   loadCollection,
   loadPendingPack,
   loadScannedBarcodes,
@@ -54,10 +53,10 @@ export function useCollection() {
   const poolsRef = useRef(cardPools);
   poolsRef.current = cardPools;
 
-  const syncPools = useCallback(async (apiKey: string, force = false) => {
+  const syncPools = useCallback(async (force = false) => {
     setPoolSyncing(true);
     try {
-      const pools = await prefetchCardPools(apiKey, force);
+      const pools = await prefetchCardPools(force);
       setCardPools(pools);
       return pools;
     } finally {
@@ -79,8 +78,7 @@ export function useCollection() {
       setPendingPack(pending);
       setHydrated(true);
 
-      const apiKey = getEffectiveApiKey(settingsRef.current);
-      await syncPools(apiKey, false);
+      await syncPools(false);
     })();
     return () => {
       active = false;
@@ -169,23 +167,15 @@ export function useCollection() {
     return newCardIds;
   }, []);
 
-  const updateSettings = useCallback(
-    (patch: Partial<AppSettings>) => {
-      const prev = settingsRef.current;
-      const next: AppSettings = { ...prev, ...patch };
-      setSettings(next);
-      saveSettings(next);
-
-      if (patch.apiKey !== undefined && patch.apiKey.trim() !== prev.apiKey.trim()) {
-        void syncPools(getEffectiveApiKey(next), true);
-      }
-    },
-    [syncPools]
-  );
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    const prev = settingsRef.current;
+    const next: AppSettings = { ...prev, ...patch };
+    setSettings(next);
+    saveSettings(next);
+  }, []);
 
   const refreshPools = useCallback(async () => {
-    const apiKey = getEffectiveApiKey(settingsRef.current);
-    return syncPools(apiKey, true);
+    return syncPools(true);
   }, [syncPools]);
 
   const importBackup = useCallback(async (backup: SaveBackup) => {
@@ -240,7 +230,6 @@ export function useCollection() {
     refreshPools,
     importBackup,
     resetCollection,
-    hasEnvApiKey: Boolean(import.meta.env.VITE_POKEMONTCG_API_KEY),
     defaultSettings: DEFAULT_SETTINGS,
   };
 }
