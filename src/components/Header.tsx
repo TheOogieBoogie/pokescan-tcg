@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings, Volume2, VolumeX } from 'lucide-react';
+import { Flame, Settings, Volume2, VolumeX } from 'lucide-react';
 import { unlockAudio } from '../utils/sound';
 
 interface HeaderProps {
@@ -7,6 +7,7 @@ interface HeaderProps {
   onToggleMute: () => void;
   onOpenParentTools: () => void;
   luckyMode: boolean;
+  streak: number;
 }
 
 const HOLD_DURATION_MS = 1400;
@@ -16,6 +17,7 @@ export function Header({
   onToggleMute,
   onOpenParentTools,
   luckyMode,
+  streak,
 }: HeaderProps) {
   const [holdProgress, setHoldProgress] = useState(0);
   const [showHint, setShowHint] = useState(false);
@@ -108,6 +110,16 @@ export function Header({
 
         {/* Controls */}
         <div className="relative flex items-center gap-2">
+          {streak > 0 && (
+            <div
+              title={`${streak}-day scan streak`}
+              className="flex items-center gap-1 rounded-full border border-orange-400/35 bg-orange-500/15 px-2.5 py-1 text-xs font-extrabold text-orange-300"
+            >
+              <Flame className="h-3.5 w-3.5 fill-orange-400 text-orange-400" />
+              <span>{streak}</span>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -115,7 +127,7 @@ export function Header({
               onToggleMute();
             }}
             aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-700/80 bg-slate-900/90 text-slate-300 transition active:scale-95 hover:border-slate-600 hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700/80 bg-slate-900/90 text-slate-300 transition active:scale-95 hover:border-slate-600 hover:text-white"
           >
             {muted ? <VolumeX className="h-4 w-4 text-slate-500" /> : <Volume2 className="h-4 w-4 text-sky-400" />}
           </button>

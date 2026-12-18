@@ -44,7 +44,8 @@
 #pokescan-qr-reader img,
 #pokescan-qr-reader__dashboard,
 #pokescan-qr-reader__header_message,
-#pokescan-qr-reader__scan_region > img {
+#pokescan-qr-reader__scan_region > img,
+#pokescan-qr-reader #qr-shaded-region {
   display: none !important;
 }
 
@@ -61,11 +62,11 @@
 @keyframes scan-beam {
   0%,
   100% {
-    transform: translateY(-76px);
+    transform: translateY(-66px);
     opacity: 0.7;
   }
   50% {
-    transform: translateY(76px);
+    transform: translateY(66px);
     opacity: 1;
   }
 }
@@ -198,4 +199,9 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Silhouette mode for "Who's That Pokémon?" quiz */
+.quiz-silhouette {
+  filter: brightness(0) contrast(1.4);
 }

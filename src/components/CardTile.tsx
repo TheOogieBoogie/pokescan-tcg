@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Heart, Star } from 'lucide-react';
 import type { PokemonCard } from '../types/tcg';
 import { RARITY_META } from '../utils/rarity';
 
@@ -7,6 +8,8 @@ interface CardTileProps {
   size?: 'sm' | 'md' | 'lg';
   count?: number;
   isNew?: boolean;
+  isFavorite?: boolean;
+  isBuddy?: boolean;
   showHolo?: boolean;
   className?: string;
 }
@@ -16,6 +19,8 @@ export function CardTile({
   size = 'md',
   count,
   isNew = false,
+  isFavorite = false,
+  isBuddy = false,
   showHolo = true,
   className = '',
 }: CardTileProps) {
@@ -85,6 +90,22 @@ export function CardTile({
       {isNew && (
         <div className="pointer-events-none absolute left-1.5 top-1.5 z-10 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-2 py-0.5 text-[10px] font-black tracking-wide text-slate-950 shadow-md shadow-amber-500/40">
           NEW!
+        </div>
+      )}
+
+      {/* Buddy / Favorite subtle indicators */}
+      {(isFavorite || isBuddy) && (
+        <div className="pointer-events-none absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
+          {isBuddy && (
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md shadow-amber-500/40">
+              <Star className="h-3 w-3 fill-slate-950" />
+            </span>
+          )}
+          {isFavorite && (
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-950/85 text-rose-400 ring-1 ring-rose-400/50 shadow">
+              <Heart className="h-3 w-3 fill-rose-400" />
+            </span>
+          )}
         </div>
       )}
 

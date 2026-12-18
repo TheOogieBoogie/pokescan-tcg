@@ -166,3 +166,74 @@ export function playSuccessSound(muted: boolean): void {
     // Ignore
   }
 }
+
+export function playGodPackFanfare(muted: boolean): void {
+  if (muted) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0, 2637.02];
+    notes.forEach((freq, i) => {
+      playTone(ctx, freq, now + i * 0.055, 0.55, 'triangle', 0.13);
+      playTone(ctx, freq * 1.25, now + i * 0.055 + 0.02, 0.35, 'sine', 0.06);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export function playFusionSound(muted: boolean): void {
+  if (muted) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const notes = [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66];
+    notes.forEach((freq, i) => {
+      playTone(ctx, freq, now + i * 0.06, 0.28, 'sine', 0.11);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+export function playBadgeChime(muted: boolean): void {
+  if (muted) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    playTone(ctx, 659.25, now, 0.14, 'triangle', 0.11);
+    playTone(ctx, 880.0, now + 0.08, 0.16, 'triangle', 0.11);
+    playTone(ctx, 1318.5, now + 0.16, 0.28, 'sine', 0.12);
+  } catch {
+    // Ignore
+  }
+}
+
+export function playQuizCorrect(muted: boolean): void {
+  if (muted) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    playTone(ctx, 587.33, now, 0.12, 'triangle', 0.11);
+    playTone(ctx, 880.0, now + 0.08, 0.22, 'triangle', 0.12);
+  } catch {
+    // Ignore
+  }
+}
+
+export function playQuizWrong(muted: boolean): void {
+  if (muted) return;
+  const ctx = getContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    playTone(ctx, 293.66, now, 0.14, 'sine', 0.1);
+    playTone(ctx, 220.0, now + 0.11, 0.2, 'sine', 0.09);
+  } catch {
+    // Ignore
+  }
+}

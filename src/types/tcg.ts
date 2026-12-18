@@ -34,6 +34,8 @@ export interface PokemonCard {
 
 export type PackThemeId = 'scarlet' | 'electric' | 'water' | 'psychic' | 'gold';
 
+export type PackSource = 'barcode' | 'mission' | 'fusion' | 'quiz';
+
 export interface BoosterPack {
   id: string;
   barcode: string;
@@ -41,12 +43,19 @@ export interface BoosterPack {
   cards: PokemonCard[];
   createdAt: string;
   isOpened: boolean;
+  itemLabel?: string;
+  isGodPack?: boolean;
+  packSource?: PackSource;
+  themeChosen?: boolean;
+  themeChoices?: PackThemeId[];
 }
 
 export interface PullRecord {
   barcode: string;
   pulledAt: string;
   packTheme: PackThemeId;
+  itemLabel?: string;
+  packSource?: PackSource;
 }
 
 export interface OwnedCard {
@@ -62,12 +71,59 @@ export interface ScannedBarcodeRecord {
   packTheme: PackThemeId;
   highestCard: PokemonCard;
   cardIds: string[];
+  itemLabel?: string;
 }
 
 export interface AppSettings {
   luckyMode: boolean;
   muted: boolean;
+  hapticsEnabled: boolean;
   apiKey: string;
+}
+
+export type MissionKind =
+  | 'scan_barcodes'
+  | 'open_packs'
+  | 'pull_type'
+  | 'pull_hits'
+  | 'play_quiz';
+
+export interface DailyMission {
+  id: string;
+  kind: MissionKind;
+  title: string;
+  target: number;
+  progress: number;
+  targetType?: string;
+  claimed: boolean;
+}
+
+export interface DailyProgressState {
+  dateKey: string;
+  streak: number;
+  lastActiveDate: string | null;
+  packsOpenedToday: number;
+  scansToday: number;
+  quizBonusClaimedDate: string | null;
+  missions: DailyMission[];
+}
+
+export interface PlayerExtras {
+  favoriteIds: string[];
+  buddyCardId: string | null;
+  recentPulledIds: string[];
+  packsSincePoolRefresh: number;
+  unlockedBadgeIds: string[];
+  fusionsCompleted: number;
+  godPacksOpened: number;
+  quizCorrectTotal: number;
+  quizBestStreak: number;
+}
+
+export interface PoolHydrationProgress {
+  loaded: number;
+  target: number;
+  syncing: boolean;
 }
 
 export type CardPoolKey =
@@ -94,5 +150,7 @@ export interface SaveBackup {
   exportedAt: string;
   collection: Record<string, OwnedCard>;
   scannedBarcodes: Record<string, ScannedBarcodeRecord>;
-  settings: Pick<AppSettings, 'luckyMode' | 'muted'>;
+  settings: Pick<AppSettings, 'luckyMode' | 'muted'> & { hapticsEnabled?: boolean };
+  extras?: PlayerExtras;
+  dailyProgress?: DailyProgressState;
 }

@@ -6,6 +6,7 @@ import {
   Download,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -19,7 +20,10 @@ import { isNativeCapacitorApp } from '../services/pwaUpdate';
 import { createSaveBackup, validateAndParseSave } from '../services/storage';
 import type {
   AppSettings,
+  DailyProgressState,
   OwnedCard,
+  PlayerExtras,
+  PoolHydrationProgress,
   SaveBackup,
   ScannedBarcodeRecord,
 } from '../types/tcg';
@@ -30,8 +34,11 @@ interface ParentToolsModalProps {
   poolCardCount: number;
   poolSource: 'api' | 'fallback';
   poolSyncing: boolean;
+  poolProgress: PoolHydrationProgress;
   collection: Record<string, OwnedCard>;
   scannedBarcodes: Record<string, ScannedBarcodeRecord>;
+  extras: PlayerExtras;
+  dailyProgress: DailyProgressState;
   appUpdate: AppUpdateState;
   onClose: () => void;
   onSimulateScan: () => void;
@@ -48,8 +55,11 @@ export function ParentToolsModal({
   poolCardCount,
   poolSource,
   poolSyncing,
+  poolProgress,
   collection,
   scannedBarcodes,
+  extras,
+  dailyProgress,
   appUpdate,
   onClose,
   onSimulateScan,
@@ -71,7 +81,13 @@ export function ParentToolsModal({
   };
 
   const handleExport = () => {
-    const backup = createSaveBackup(collection, scannedBarcodes, settings);
+    const backup = createSaveBackup(
+      collection,
+      scannedBarcodes,
+      settings,
+      extras,
+      dailyProgress
+    );
     const blob = new Blob([JSON.stringify(backup, null, 2)], {
       type: 'application/json',
     });
@@ -225,32 +241,65 @@ export function ParentToolsModal({
                 </div>
               </section>
 
-              {/* 3. Sound Effects Toggle */}
-              <section className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
-                <div className="flex items-center gap-2.5">
-                  {settings.muted ? (
-                    <VolumeX className="h-4 w-4 text-slate-500" />
-                  ) : (
-                    <Volume2 className="h-4 w-4 text-sky-400" />
-                  )}
-                  <div>
-                    <p className="text-xs font-bold text-white">Sound Effects &amp; Chimes</p>
-                    <p className="text-[11px] text-slate-400">
-                      {settings.muted ? 'Muted' : 'Enabled for pack rips & hits'}
-                    </p>
+              {/* 3. Sound Effects & Haptics Toggles */}
+              <section className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    {settings.muted ? (
+                      <VolumeX className="h-4 w-4 text-slate-500" />
+                    ) : (
+                      <Volume2 className="h-4 w-4 text-sky-400" />
+                    )}
+                    <div>
+                      <p className="text-xs font-bold text-white">Sound Effects &amp; Chimes</p>
+                      <p className="text-[11px] text-slate-400">
+                        {settings.muted ? 'Muted' : 'Enabled for pack rips & hits'}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ muted: !settings.muted })}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      settings.muted
+                        ? 'bg-slate-800 text-slate-300'
+                        : 'border border-sky-400/40 bg-sky-500/20 text-sky-300'
+                    }`}
+                  >
+                    {settings.muted ? 'Unmute' : 'Mute'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ muted: !settings.muted })}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    settings.muted
-                      ? 'bg-slate-800 text-slate-300'
-                      : 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
-                  }`}
-                >
-                  {settings.muted ? 'Unmute' : 'Mute'}
-                </button>
+
+                <div className="flex items-center justify-between border-t border-slate-800/80 pt-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <Smartphone
+                      className={`h-4 w-4 ${
+                        settings.hapticsEnabled ? 'text-amber-400' : 'text-slate-500'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-white">Haptic Vibration</p>
+                      <p className="text-[11px] text-slate-400">
+                        {settings.hapticsEnabled
+                          ? 'Gentle rumble on scans, rips & hits'
+                          : 'Off'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({ hapticsEnabled: !settings.hapticsEnabled })
+                    }
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      settings.hapticsEnabled
+                        ? 'border border-amber-400/40 bg-amber-400/20 text-amber-200'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {settings.hapticsEnabled ? 'On' : 'Off'}
+                  </button>
+                </div>
               </section>
 
               {/* 4. Card Database (TCGdex — Free & Open Source) */}
@@ -263,7 +312,9 @@ export function ParentToolsModal({
                     </h3>
                   </div>
                   <span className="text-[10px] font-semibold text-slate-400">
-                    {poolCardCount} cached ({poolSource === 'api' ? 'live' : 'starter'})
+                    {poolSyncing
+                      ? `${poolProgress.loaded} / ${poolProgress.target} syncing...`
+                      : `${poolCardCount} cached (${poolSource === 'api' ? 'live' : 'starter'})`}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-400">

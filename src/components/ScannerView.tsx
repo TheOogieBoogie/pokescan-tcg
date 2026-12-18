@@ -8,15 +8,34 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Camera,
+  ChevronRight,
+  Flashlight,
+  FlashlightOff,
+  Flame,
+  Gift,
   Keyboard,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react';
-import type { BoosterPack } from '../types/tcg';
+import type {
+  BoosterPack,
+  DailyProgressState,
+  OwnedCard,
+  PoolHydrationProgress,
+} from '../types/tcg';
 import { unlockAudio } from '../utils/sound';
 import { BoosterPackArt } from './BoosterPackArt';
+
+export const QUICK_ITEM_TAGS = [
+  '🥣 Cereal',
+  '🍪 Snack',
+  '🧸 Toy',
+  '🥤 Drink',
+  '📚 Book',
+];
 
 interface ScannerViewProps {
   paused: boolean;
@@ -24,8 +43,14 @@ interface ScannerViewProps {
   poolCardCount: number;
   poolSource: 'api' | 'fallback';
   poolSyncing: boolean;
-  onBarcodeDetected: (barcode: string) => void;
+  poolProgress: PoolHydrationProgress;
+  dailyProgress: DailyProgressState;
+  buddyCard: OwnedCard | null;
+  onBarcodeDetected: (barcode: string, itemLabel?: string) => void;
   onOpenPendingPack: () => void;
+  onOpenPlayTab: () => void;
+  onClaimMissionReward: (missionId: string) => void;
+  onInspectBuddy: (entry: OwnedCard) => void;
 }
 
 const SUPPORTED_FORMATS = [
@@ -66,7 +91,11 @@ function classifyCameraError(err: unknown): CameraErrorInfo {
   const msg = err instanceof Error ? err.message : String(err || '');
   const lower = msg.toLowerCase();
 
-  if (lower.includes('permission') || lower.includes('notallowed') || lower.includes('denied')) {
+  if (
+    lower.includes('permission') ||
+    lower.includes('notallowed') ||
+    lower.includes('denied')
+  ) {
     return {
       title: 'Camera Permission Blocked',
       message:
@@ -75,7 +104,11 @@ function classifyCameraError(err: unknown): CameraErrorInfo {
     };
   }
 
-  if (lower.includes('notfound') || lower.includes('no camera') || lower.includes('requested device')) {
+  if (
+    lower.includes('notfound') ||
+    lower.includes('no camera') ||
+    lower.includes('requested device')
+  ) {
     return {
       title: 'No Rear Camera Detected',
       message:
@@ -98,14 +131,23 @@ export function ScannerView({
   poolCardCount,
   poolSource,
   poolSyncing,
+  poolProgress,
+  dailyProgress,
+  buddyCard,
   onBarcodeDetected,
   onOpenPendingPack,
+  onOpenPlayTab,
+  onClaimMissionReward,
+  onInspectBuddy,
 }: ScannerViewProps) {
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('starting');
   const [cameraError, setCameraError] = useState<CameraErrorInfo | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualCode, setManualCode] = useState('');
+  const [manualLabel, setManualLabel] = useState('');
   const [manualError, setManualError] = useState('');
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -115,6 +157,28 @@ export function ScannerView({
 
   const callbackRef = useRef(onBarcodeDetected);
   callbackRef.current = onBarcodeDetected;
+
+  const setTorchState = useCallback(async (nextOn: boolean) => {
+    const scanner = scannerRef.current;
+    if (!scanner) return;
+    try {
+      const caps = scanner.getRunningTrackCameraCapabilities();
+      const torch = caps.torchFeature();
+      if (torch.isSupported()) {
+        await torch.apply(nextOn);
+        setTorchOn(nextOn);
+      }
+    } catch {
+      setTorchOn(false);
+    }
+  }, []);
+
+  // Turn torch off automatically when scanner is paused (modal opened)
+  useEffect(() => {
+    if (paused && torchOn) {
+      void setTorchState(false);
+    }
+  }, [paused, torchOn, setTorchState]);
 
   const handleDecoded = useCallback((decodedText: string) => {
     if (pausedRef.current) return;
@@ -141,6 +205,15 @@ export function ScannerView({
     const stopSafely = async (scanner: Html5Qrcode | null) => {
       if (!scanner) return;
       try {
+        const caps = scanner.getRunningTrackCameraCapabilities();
+        const torch = caps.torchFeature();
+        if (torch.isSupported() && torch.value()) {
+          await torch.apply(false);
+        }
+      } catch {
+        // Ignore torch reset errors
+      }
+      try {
         const state = scanner.getState();
         if (
           state === Html5QrcodeScannerState.SCANNING ||
@@ -161,6 +234,8 @@ export function ScannerView({
     const startScanner = async () => {
       setCameraStatus('starting');
       setCameraError(null);
+      setTorchSupported(false);
+      setTorchOn(false);
 
       // Quick HTTPS check before invoking mediaDevices
       if (
@@ -188,7 +263,7 @@ export function ScannerView({
           fps: 12,
           qrbox: (viewfinderWidth: number, viewfinderHeight: number) => ({
             width: Math.min(Math.floor(viewfinderWidth * 0.82), 300),
-            height: Math.min(Math.floor(viewfinderHeight * 0.44), 160),
+            height: Math.min(Math.floor(viewfinderHeight * 0.42), 160),
           }),
           aspectRatio: 1.0,
         };
@@ -205,6 +280,17 @@ export function ScannerView({
         if (cancelled) {
           await stopSafely(instance);
           return;
+        }
+
+        // Check flashlight / torch capability safely
+        try {
+          const caps = instance.getRunningTrackCameraCapabilities();
+          const torch = caps.torchFeature();
+          if (torch && torch.isSupported()) {
+            setTorchSupported(true);
+          }
+        } catch {
+          setTorchSupported(false);
         }
 
         setCameraStatus('active');
@@ -235,13 +321,29 @@ export function ScannerView({
     }
     unlockAudio();
     setManualError('');
+    const label = manualLabel.trim() || undefined;
     setManualCode('');
+    setManualLabel('');
     setManualOpen(false);
-    onBarcodeDetected(cleaned);
+    onBarcodeDetected(cleaned, label);
   };
 
+  // Pick the most actionable daily mission to feature in the companion strip
+  const claimableMission = dailyProgress.missions.find(
+    (m) => !m.claimed && m.progress >= m.target
+  );
+  const nextActiveMission =
+    claimableMission ??
+    dailyProgress.missions.find((m) => !m.claimed) ??
+    dailyProgress.missions[0];
+
+  const hydrationPct =
+    poolProgress.target > 0
+      ? Math.min(100, Math.round((poolProgress.loaded / poolProgress.target) * 100))
+      : 100;
+
   return (
-    <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pb-24 pt-3">
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3.5 px-4 pb-24 pt-3">
       {/* Unopened Pending Pack Banner */}
       {pendingPack && (
         <motion.button
@@ -266,7 +368,9 @@ export function ScannerView({
                 Tap to Rip Open Your Pack
               </p>
               <p className="text-[11px] text-amber-200/80">
-                From barcode #{pendingPack.barcode}
+                {pendingPack.itemLabel
+                  ? pendingPack.itemLabel
+                  : `From barcode #${pendingPack.barcode}`}
               </p>
             </div>
           </div>
@@ -289,13 +393,13 @@ export function ScannerView({
       </div>
 
       {/* Full-Width Camera Viewfinder */}
-      <div className="relative aspect-[4/4.3] w-full overflow-hidden rounded-3xl border border-slate-700/80 bg-slate-900 shadow-2xl shadow-black/60">
+      <div className="relative aspect-[4/4.4] w-full overflow-hidden rounded-3xl border border-slate-700/80 bg-slate-900 shadow-2xl shadow-black/60">
         {/* Live html5-qrcode mount target */}
         <div id={READER_ELEMENT_ID} className="h-full w-full" />
 
-        {/* Animated Targeting Reticle Overlay (when active or starting) */}
+        {/* Clean Centered Yellow Targeting Reticle Overlay (white html5-qrcode overlay hidden via CSS) */}
         {cameraStatus !== 'error' && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <div className="pointer-events-none absolute inset-0">
             {/* Subtle edge vignette */}
             <div
               className="absolute inset-0"
@@ -305,8 +409,8 @@ export function ScannerView({
               }}
             />
 
-            {/* Reticle frame */}
-            <div className="relative h-44 w-[82%] max-w-[300px] rounded-2xl">
+            {/* Dead-center reticle frame aligned with qrbox (max 300x160) */}
+            <div className="absolute left-1/2 top-1/2 h-40 w-[82%] max-w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-2xl">
               {/* 4 Corner Brackets */}
               <span className="absolute left-0 top-0 h-7 w-7 rounded-tl-xl border-l-4 border-t-4 border-amber-400 shadow-[0_0_12px_rgba(250,204,21,0.75)]" />
               <span className="absolute right-0 top-0 h-7 w-7 rounded-tr-xl border-r-4 border-t-4 border-amber-400 shadow-[0_0_12px_rgba(250,204,21,0.75)]" />
@@ -319,7 +423,8 @@ export function ScannerView({
               )}
             </div>
 
-            <div className="relative mt-4 rounded-full border border-white/15 bg-slate-950/75 px-3.5 py-1 text-xs font-semibold text-slate-200 backdrop-blur-md">
+            {/* Hint pill anchored below reticle without shifting the reticle */}
+            <div className="absolute left-1/2 top-[calc(50%+5.75rem)] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-slate-950/80 px-3.5 py-1 text-xs font-semibold text-slate-200 backdrop-blur-md">
               {cameraStatus === 'starting'
                 ? 'Starting rear camera...'
                 : paused
@@ -366,6 +471,29 @@ export function ScannerView({
           </div>
         )}
 
+        {/* Flashlight / Torch Toggle (only shown when rear camera supports torch) */}
+        {cameraStatus === 'active' && torchSupported && (
+          <button
+            type="button"
+            onClick={() => {
+              unlockAudio();
+              void setTorchState(!torchOn);
+            }}
+            aria-label={torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}
+            className={`absolute bottom-3.5 left-3.5 z-10 flex h-10 w-10 items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition active:scale-95 ${
+              torchOn
+                ? 'border-amber-300/80 bg-amber-400/90 text-slate-950 shadow-amber-400/40'
+                : 'border-white/20 bg-slate-950/80 text-white hover:border-amber-400/50'
+            }`}
+          >
+            {torchOn ? (
+              <Flashlight className="h-4 w-4" />
+            ) : (
+              <FlashlightOff className="h-4 w-4" />
+            )}
+          </button>
+        )}
+
         {/* Small floating "Type Barcode" fallback button on active viewfinder */}
         {cameraStatus !== 'error' && (
           <button
@@ -391,27 +519,135 @@ export function ScannerView({
         )}
       </div>
 
-      {/* Card Pool & Formats Status Strip */}
-      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5 text-[11px] text-slate-400">
-        <div className="flex items-center gap-2">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              poolSyncing
-                ? 'bg-amber-400 animate-pulse'
+      {/* Card Pool & Formats Status Strip (with background hydration progress) */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 px-3.5 py-2.5 text-[11px] text-slate-400">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                poolSyncing
+                  ? 'bg-amber-400 animate-pulse'
+                  : poolSource === 'api'
+                    ? 'bg-emerald-400'
+                    : 'bg-sky-400'
+              }`}
+            />
+            <span>
+              {poolSyncing
+                ? `Caching Pokémon cards (${poolProgress.loaded} / ${poolProgress.target})...`
                 : poolSource === 'api'
-                  ? 'bg-emerald-400'
-                  : 'bg-sky-400'
-            }`}
-          />
-          <span>
-            {poolSyncing
-              ? 'Loading live Pokémon cards...'
-              : poolSource === 'api'
-                ? `${poolCardCount} live Pokémon cards ready`
-                : `${poolCardCount} starter cards ready (syncing...)`}
+                  ? `${poolCardCount} live Pokémon cards ready`
+                  : `${poolCardCount} starter cards ready (syncing...)`}
+            </span>
+          </div>
+          <span className="shrink-0 font-mono text-[10px] text-slate-500">
+            UPC · EAN · 128
           </span>
         </div>
-        <span className="font-mono text-[10px] text-slate-500">UPC · EAN · 128</span>
+        {poolSyncing && (
+          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
+              style={{ width: `${Math.max(8, hydrationPct)}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Companion Buddy & Daily Goal Strip (purposefully fills tall phone screens) */}
+      <div className="flex items-center gap-2.5 rounded-2xl border border-slate-800/90 bg-slate-900/80 p-3">
+        {/* Left: Buddy Pokémon portrait or Streak icon */}
+        {buddyCard ? (
+          <button
+            type="button"
+            onClick={() => onInspectBuddy(buddyCard)}
+            className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-400/50 bg-slate-950 shadow-md transition active:scale-95"
+            title={`Buddy: ${buddyCard.card.name}`}
+          >
+            <img
+              src={buddyCard.card.images.small}
+              alt={buddyCard.card.name}
+              className="h-full w-full object-cover object-top"
+            />
+            <span className="absolute bottom-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow">
+              <Star className="h-2.5 w-2.5 fill-slate-950" />
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenPlayTab}
+            className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-orange-400/30 bg-orange-500/10 text-orange-300 transition active:scale-95"
+          >
+            <Flame className="h-5 w-5 fill-orange-400/80 text-orange-400" />
+            <span className="text-[10px] font-black leading-none">
+              {dailyProgress.streak}d
+            </span>
+          </button>
+        )}
+
+        {/* Middle/Right: Active daily mission or instant Claim button */}
+        <div className="min-w-0 flex-1">
+          {claimableMission ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                  Daily Mission Complete!
+                </p>
+                <p className="truncate text-xs font-bold text-white">
+                  {claimableMission.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudio();
+                  onClaimMissionReward(claimableMission.id);
+                }}
+                className="flex shrink-0 items-center gap-1 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-2 text-[11px] font-black text-slate-950 shadow-md shadow-amber-500/25 transition active:scale-95"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                Claim
+              </button>
+            </div>
+          ) : nextActiveMission ? (
+            <button
+              type="button"
+              onClick={onOpenPlayTab}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {buddyCard
+                      ? `Buddy: ${buddyCard.card.name}`
+                      : "Today's Mission"}
+                  </p>
+                  <span className="text-[10px] font-bold text-amber-300">
+                    {nextActiveMission.progress}/{nextActiveMission.target}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-xs font-bold text-slate-100">
+                  {nextActiveMission.title}
+                </p>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-400 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (nextActiveMission.progress / nextActiveMission.target) * 100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Type Barcode Modal */}
@@ -461,8 +697,36 @@ export function ScannerView({
                   placeholder="e.g. 038000138416"
                   className="w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3.5 text-center font-mono text-lg font-bold tracking-widest text-white placeholder:text-slate-600 focus:border-amber-400 focus:outline-none"
                 />
+
+                {/* Optional quick item tag */}
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold text-slate-400">
+                    What did you scan? (optional)
+                  </p>
+                  <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
+                    {QUICK_ITEM_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() =>
+                          setManualLabel((prev) => (prev === tag ? '' : tag))
+                        }
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                          manualLabel === tag
+                            ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {manualError && (
-                  <p className="text-center text-xs font-medium text-rose-400">{manualError}</p>
+                  <p className="text-center text-xs font-medium text-rose-400">
+                    {manualError}
+                  </p>
                 )}
                 <button
                   type="submit"

@@ -75,11 +75,16 @@ export function DuplicateModal({
                   {record.highestCard.set.name}
                 </span>
               </div>
-              <div className="flex items-center justify-center gap-3 pt-1 text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1 text-[11px] text-slate-400">
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
                   {new Date(record.scannedAt).toLocaleDateString()}
                 </span>
+                {record.itemLabel && (
+                  <span className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 font-semibold text-amber-200">
+                    {record.itemLabel}
+                  </span>
+                )}
                 <span className="font-mono text-slate-500">#{record.barcode}</span>
               </div>
             </div>

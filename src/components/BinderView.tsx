@@ -3,9 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
+  Heart,
   ScanBarcode,
   Search,
   Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { OwnedCard } from '../types/tcg';
@@ -17,7 +19,11 @@ interface BinderViewProps {
   uniqueCount: number;
   totalCount: number;
   hitsCount: number;
+  favoriteIds: string[];
+  buddyCardId: string | null;
+  extraDuplicateCount: number;
   onSelectCard: (entry: OwnedCard) => void;
+  onOpenFusion: () => void;
   onGoToScanner: () => void;
 }
 
@@ -44,7 +50,11 @@ export function BinderView({
   uniqueCount,
   totalCount,
   hitsCount,
+  favoriteIds,
+  buddyCardId,
+  extraDuplicateCount,
   onSelectCard,
+  onOpenFusion,
   onGoToScanner,
 }: BinderViewProps) {
   const [filter, setFilter] = useState<string>('all');
@@ -53,6 +63,8 @@ export function BinderView({
   const [page, setPage] = useState(0);
   const [pageDir, setPageDir] = useState(1);
 
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ownedList
@@ -60,7 +72,10 @@ export function BinderView({
         if (filter === 'hits' && !isHitTier(entry.card.rarityTier)) {
           return false;
         }
-        if (filter !== 'all' && filter !== 'hits') {
+        if (filter === 'favorites' && !favoriteSet.has(entry.card.id)) {
+          return false;
+        }
+        if (filter !== 'all' && filter !== 'hits' && filter !== 'favorites') {
           const types = entry.card.types || [];
           if (!types.includes(filter)) return false;
         }
@@ -90,7 +105,7 @@ export function BinderView({
         // newest first
         return b.firstPulledAt.localeCompare(a.firstPulledAt);
       });
-  }, [ownedList, filter, search, sortMode]);
+  }, [ownedList, filter, search, sortMode, favoriteSet]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / CARDS_PER_PAGE));
 
@@ -141,6 +156,48 @@ export function BinderView({
           </p>
         </div>
       </div>
+
+      {/* Duplicate Trade-Up / Fusion Banner */}
+      {extraDuplicateCount > 0 && (
+        <button
+          type="button"
+          onClick={onOpenFusion}
+          className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition active:scale-[0.99] ${
+            extraDuplicateCount >= 5
+              ? 'border-fuchsia-400/55 bg-gradient-to-r from-fuchsia-500/20 via-purple-500/20 to-amber-500/20 shadow-lg shadow-fuchsia-500/10'
+              : 'border-slate-800 bg-slate-900/75 hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                extraDuplicateCount >= 5
+                  ? 'bg-fuchsia-400/25 text-fuchsia-200'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              <Wand2 className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-extrabold text-white">
+                {extraDuplicateCount >= 5
+                  ? 'Duplicate Trade-Up Ready!'
+                  : `Duplicate Trade-Up (${extraDuplicateCount}/5 extras)`}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {extraDuplicateCount >= 5
+                  ? `Fuse 5 of your ${extraDuplicateCount} extra copies into a Bonus Pack`
+                  : 'Collect 5 extra duplicates to forge a Bonus Mystery Pack'}
+              </p>
+            </div>
+          </div>
+          {extraDuplicateCount >= 5 && (
+            <span className="shrink-0 rounded-xl bg-gradient-to-r from-fuchsia-400 to-amber-300 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow">
+              Fuse!
+            </span>
+          )}
+        </button>
+      )}
 
       {/* Search & Sort Row */}
       <div className="flex items-center gap-2">
@@ -198,6 +255,22 @@ export function BinderView({
           }`}
         >
           All ({uniqueCount})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setFilter('favorites');
+            setPage(0);
+          }}
+          className={`flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            filter === 'favorites'
+              ? 'border-rose-400/70 bg-rose-500/20 text-rose-200'
+              : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Heart className="h-3 w-3 fill-rose-400 text-rose-400" />
+          Favorites ({favoriteIds.length})
         </button>
 
         <button
@@ -320,6 +393,8 @@ export function BinderView({
                         card={entry.card}
                         size="sm"
                         count={entry.count}
+                        isFavorite={favoriteSet.has(entry.card.id)}
+                        isBuddy={buddyCardId === entry.card.id}
                         showHolo
                       />
                     </button>

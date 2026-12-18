@@ -1,12 +1,19 @@
 import { FALLBACK_CARD_POOLS } from '../data/fallbackCards';
-import type { CardPoolKey, CardPools, PokemonCard } from '../types/tcg';
+import type {
+  CardPoolKey,
+  CardPools,
+  PokemonCard,
+  PoolHydrationProgress,
+} from '../types/tcg';
 import { classifyRarity } from '../utils/rarity';
 import { loadCachedCardPools, saveCachedCardPools } from './storage';
 
 const TCGDEX_API_BASE = 'https://api.tcgdex.net/v2/en';
 const POOL_MAX_AGE_MS = 1000 * 60 * 60 * 24; // 24 hours
 const FETCH_TIMEOUT_MS = 10000;
-const HYDRATE_CONCURRENCY = 8;
+const HYDRATE_CONCURRENCY = 10;
+const MIN_FRESH_POOL_COUNT = 420;
+const CHECKPOINT_SIZE = 60;
 
 interface TcgdexCardBrief {
   id: string;
@@ -42,46 +49,84 @@ interface PoolQueryConfig {
   rarities: string[];
   maxPage: number;
   targetCount: number;
+  phase1Count: number;
+  replenishCount: number;
+  maxCap: number;
 }
 
 const POOL_QUERIES: PoolQueryConfig[] = [
   {
     key: 'commonUncommon',
     rarities: ['Common', 'Uncommon'],
-    maxPage: 25,
-    targetCount: 24,
+    maxPage: 35,
+    targetCount: 160,
+    phase1Count: 30,
+    replenishCount: 40,
+    maxCap: 220,
   },
   {
     key: 'uncommonRare',
     rarities: ['Uncommon', 'Rare'],
-    maxPage: 18,
-    targetCount: 20,
+    maxPage: 25,
+    targetCount: 100,
+    phase1Count: 20,
+    replenishCount: 24,
+    maxCap: 140,
   },
   {
     key: 'rareHolo',
     rarities: ['Holo Rare', 'Rare Holo', 'Shiny rare'],
-    maxPage: 10,
-    targetCount: 20,
+    maxPage: 14,
+    targetCount: 70,
+    phase1Count: 15,
+    replenishCount: 18,
+    maxCap: 100,
   },
   {
     key: 'doubleRareEx',
     rarities: ['Double rare', 'Holo Rare V', 'Holo Rare VMAX', 'Holo Rare VSTAR'],
-    maxPage: 8,
-    targetCount: 20,
+    maxPage: 10,
+    targetCount: 70,
+    phase1Count: 15,
+    replenishCount: 16,
+    maxCap: 100,
   },
   {
     key: 'illustrationUltra',
     rarities: ['Illustration rare', 'Ultra Rare', 'Radiant Rare', 'Amazing Rare'],
-    maxPage: 8,
-    targetCount: 20,
+    maxPage: 10,
+    targetCount: 65,
+    phase1Count: 12,
+    replenishCount: 14,
+    maxCap: 90,
   },
   {
     key: 'hyperSecret',
-    rarities: ['Special illustration rare', 'Hyper rare', 'Secret Rare', 'Mega Hyper Rare'],
-    maxPage: 5,
-    targetCount: 16,
+    rarities: [
+      'Special illustration rare',
+      'Hyper rare',
+      'Secret Rare',
+      'Mega Hyper Rare',
+    ],
+    maxPage: 7,
+    targetCount: 55,
+    phase1Count: 10,
+    replenishCount: 12,
+    maxCap: 80,
   },
 ];
+
+export const POOL_TARGET_TOTAL = POOL_QUERIES.reduce(
+  (sum, q) => sum + q.targetCount,
+  0
+);
+
+export type PoolProgressCallback = (
+  pools: CardPools,
+  progress: PoolHydrationProgress
+) => void;
+
+let activeSyncPromise: Promise<CardPools> | null = null;
 
 async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
   const controller = new AbortController();
@@ -151,37 +196,99 @@ function mapFullCard(raw: TcgdexCardFull): PokemonCard | null {
 
 async function fetchBriefListForRarity(
   rarity: string,
-  maxPage: number
+  maxPage: number,
+  pagesToFetch: number
 ): Promise<TcgdexCardBrief[]> {
-  const page = Math.floor(Math.random() * maxPage) + 1;
+  const chosenPages = new Set<number>();
+  const clampedCount = Math.min(pagesToFetch, Math.max(1, maxPage));
+  while (chosenPages.size < clampedCount) {
+    chosenPages.add(Math.floor(Math.random() * maxPage) + 1);
+  }
+
   const makeUrl = (p: number) =>
     `${TCGDEX_API_BASE}/cards?rarity=eq:${encodeURIComponent(
       rarity
-    )}&category=eq:Pokemon&image=notnull:&pagination:page=${p}&pagination:itemsPerPage=40`;
+    )}&category=eq:Pokemon&image=notnull:&pagination:page=${p}&pagination:itemsPerPage=100`;
 
-  let list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(page));
-  if (!Array.isArray(list) || list.length === 0) {
-    if (page > 1) {
-      list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(1));
+  const settled = await Promise.allSettled(
+    Array.from(chosenPages).map(async (page) => {
+      let list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(page));
+      if (!Array.isArray(list) || list.length === 0) {
+        if (page > 1) {
+          list = await fetchJsonWithTimeout<TcgdexCardBrief[]>(makeUrl(1));
+        }
+      }
+      return Array.isArray(list) ? list : [];
+    })
+  );
+
+  const out: TcgdexCardBrief[] = [];
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      for (const c of res.value) {
+        if (c.id && c.image) out.push(c);
+      }
     }
   }
-  return Array.isArray(list) ? list.filter((c) => Boolean(c.id && c.image)) : [];
+  return out;
 }
 
-async function hydrateIds(ids: string[]): Promise<PokemonCard[]> {
-  const results: PokemonCard[] = [];
+async function fetchBriefIdsForConfig(
+  config: PoolQueryConfig,
+  desiredCount: number,
+  globalSeen: Set<string>
+): Promise<string[]> {
+  const pagesPerRarity = desiredCount >= 80 ? 2 : 1;
+  const briefBatches = await Promise.allSettled(
+    config.rarities.map((r) => fetchBriefListForRarity(r, config.maxPage, pagesPerRarity))
+  );
+
+  const localCandidates: TcgdexCardBrief[] = [];
+  const localSeen = new Set<string>();
+  for (const res of briefBatches) {
+    if (res.status === 'fulfilled') {
+      for (const c of res.value) {
+        if (!localSeen.has(c.id) && !globalSeen.has(c.id)) {
+          localSeen.add(c.id);
+          localCandidates.push(c);
+        }
+      }
+    }
+  }
+
+  const picked = shuffle(localCandidates)
+    .slice(0, desiredCount)
+    .map((c) => c.id);
+  for (const id of picked) {
+    globalSeen.add(id);
+  }
+  return picked;
+}
+
+interface HydrateTask {
+  key: CardPoolKey;
+  id: string;
+}
+
+async function hydrateTasks(
+  tasks: HydrateTask[],
+  onCardHydrated: (key: CardPoolKey, card: PokemonCard) => void
+): Promise<void> {
+  if (tasks.length === 0) return;
   let cursor = 0;
 
   async function worker() {
-    while (cursor < ids.length) {
+    while (cursor < tasks.length) {
       const idx = cursor++;
-      const id = ids[idx];
+      const task = tasks[idx];
       try {
         const raw = await fetchJsonWithTimeout<TcgdexCardFull>(
-          `${TCGDEX_API_BASE}/cards/${encodeURIComponent(id)}`
+          `${TCGDEX_API_BASE}/cards/${encodeURIComponent(task.id)}`
         );
         const mapped = mapFullCard(raw);
-        if (mapped) results.push(mapped);
+        if (mapped) {
+          onCardHydrated(task.key, mapped);
+        }
       } catch {
         // Skip individual failed card hydration
       }
@@ -189,39 +296,10 @@ async function hydrateIds(ids: string[]): Promise<PokemonCard[]> {
   }
 
   const workers = Array.from(
-    { length: Math.min(HYDRATE_CONCURRENCY, ids.length) },
+    { length: Math.min(HYDRATE_CONCURRENCY, tasks.length) },
     () => worker()
   );
   await Promise.all(workers);
-  return results;
-}
-
-async function fetchPoolFromTcgdex(config: PoolQueryConfig): Promise<PokemonCard[]> {
-  // Pick up to 2 rarities from this tier for variety
-  const chosenRarities = shuffle(config.rarities).slice(0, Math.min(2, config.rarities.length));
-  const briefBatches = await Promise.allSettled(
-    chosenRarities.map((r) => fetchBriefListForRarity(r, config.maxPage))
-  );
-
-  const seen = new Set<string>();
-  const briefCards: TcgdexCardBrief[] = [];
-  for (const res of briefBatches) {
-    if (res.status === 'fulfilled') {
-      for (const c of res.value) {
-        if (!seen.has(c.id)) {
-          seen.add(c.id);
-          briefCards.push(c);
-        }
-      }
-    }
-  }
-
-  if (briefCards.length === 0) return [];
-  const sampledIds = shuffle(briefCards)
-    .slice(0, config.targetCount)
-    .map((c) => c.id);
-
-  return hydrateIds(sampledIds);
 }
 
 export function getPoolTotalCount(pools: CardPools): number {
@@ -233,6 +311,23 @@ export function getPoolTotalCount(pools: CardPools): number {
     pools.illustrationUltra.length +
     pools.hyperSecret.length
   );
+}
+
+function dedupePoolCards(
+  primary: PokemonCard[],
+  secondary: PokemonCard[],
+  cap: number,
+  globalIds: Set<string>
+): PokemonCard[] {
+  const result: PokemonCard[] = [];
+  for (const card of [...primary, ...secondary]) {
+    if (!globalIds.has(card.id)) {
+      globalIds.add(card.id);
+      result.push(card);
+      if (result.length >= cap) break;
+    }
+  }
+  return result;
 }
 
 export function mergeWithFallback(pools: Partial<CardPools> | null): CardPools {
@@ -266,49 +361,250 @@ export function mergeWithFallback(pools: Partial<CardPools> | null): CardPools {
   };
 }
 
-export async function prefetchCardPools(forceRefresh = false): Promise<CardPools> {
+function buildMergedSnapshot(
+  hydratedMap: Record<CardPoolKey, PokemonCard[]>,
+  cached: CardPools | null,
+  keepCached: boolean,
+  anySuccess: boolean
+): CardPools {
+  const globalIds = new Set<string>();
+  const next: Partial<CardPools> = {};
+
+  for (const cfg of POOL_QUERIES) {
+    const freshList = hydratedMap[cfg.key];
+    const oldList = keepCached && cached?.source === 'api' ? cached[cfg.key] : [];
+    const combined = dedupePoolCards(freshList, oldList, cfg.maxCap, globalIds);
+    if (combined.length > 0) {
+      next[cfg.key] = combined;
+    }
+  }
+
+  return mergeWithFallback({
+    ...next,
+    updatedAt: anySuccess ? Date.now() : cached?.updatedAt ?? 0,
+    source: anySuccess ? 'api' : cached?.source ?? 'fallback',
+  });
+}
+
+async function runFullSync(
+  forceRefresh: boolean,
+  onProgress?: PoolProgressCallback
+): Promise<CardPools> {
   const cached = await loadCachedCardPools();
+  const cachedTotal = cached ? getPoolTotalCount(cached) : 0;
   const isFresh =
     cached &&
     cached.source === 'api' &&
     Date.now() - cached.updatedAt < POOL_MAX_AGE_MS &&
-    getPoolTotalCount(cached) >= 80;
+    cachedTotal >= MIN_FRESH_POOL_COUNT;
 
   if (isFresh && !forceRefresh) {
-    return mergeWithFallback(cached);
+    const ready = mergeWithFallback(cached);
+    onProgress?.(ready, {
+      loaded: getPoolTotalCount(ready),
+      target: Math.max(POOL_TARGET_TOTAL, getPoolTotalCount(ready)),
+      syncing: false,
+    });
+    return ready;
   }
 
-  const results = await Promise.allSettled(
-    POOL_QUERIES.map((cfg) => fetchPoolFromTcgdex(cfg))
-  );
+  // Emit existing cache immediately while syncing in background if present
+  if (cached && cached.source === 'api' && cachedTotal > 0) {
+    onProgress?.(mergeWithFallback(cached), {
+      loaded: cachedTotal,
+      target: POOL_TARGET_TOTAL,
+      syncing: true,
+    });
+  }
 
-  let anySuccess = false;
-  const nextPools: Partial<CardPools> = {
-    commonUncommon: cached?.commonUncommon,
-    uncommonRare: cached?.uncommonRare,
-    rareHolo: cached?.rareHolo,
-    doubleRareEx: cached?.doubleRareEx,
-    illustrationUltra: cached?.illustrationUltra,
-    hyperSecret: cached?.hyperSecret,
+  const globalSeenIds = new Set<string>();
+  const keepCached = !forceRefresh && cached?.source === 'api';
+  if (keepCached && cached) {
+    for (const cfg of POOL_QUERIES) {
+      for (const c of cached[cfg.key]) {
+        globalSeenIds.add(c.id);
+      }
+    }
+  }
+
+  // Fetch brief card ID lists across all 6 tiers
+  const tierIdsMap: Record<CardPoolKey, string[]> = {
+    commonUncommon: [],
+    uncommonRare: [],
+    rareHolo: [],
+    doubleRareEx: [],
+    illustrationUltra: [],
+    hyperSecret: [],
   };
 
-  results.forEach((res, idx) => {
-    const key = POOL_QUERIES[idx].key;
-    if (res.status === 'fulfilled' && res.value.length > 0) {
-      nextPools[key] = res.value;
+  for (const cfg of POOL_QUERIES) {
+    const existingCount = keepCached && cached ? cached[cfg.key].length : 0;
+    const needed = forceRefresh
+      ? cfg.targetCount
+      : Math.max(0, cfg.targetCount - existingCount);
+    if (needed > 0) {
+      tierIdsMap[cfg.key] = await fetchBriefIdsForConfig(cfg, needed, globalSeenIds);
+    }
+  }
+
+  // Split into Phase 1 (quick ready ~100 cards) and Phase 2 (background top-up)
+  const phase1Tasks: HydrateTask[] = [];
+  const phase2Tasks: HydrateTask[] = [];
+
+  for (const cfg of POOL_QUERIES) {
+    const ids = tierIdsMap[cfg.key];
+    const splitAt = Math.min(cfg.phase1Count, ids.length);
+    for (let i = 0; i < splitAt; i++) {
+      phase1Tasks.push({ key: cfg.key, id: ids[i] });
+    }
+    for (let i = splitAt; i < ids.length; i++) {
+      phase2Tasks.push({ key: cfg.key, id: ids[i] });
+    }
+  }
+
+  const hydratedMap: Record<CardPoolKey, PokemonCard[]> = {
+    commonUncommon: [],
+    uncommonRare: [],
+    rareHolo: [],
+    doubleRareEx: [],
+    illustrationUltra: [],
+    hyperSecret: [],
+  };
+
+  let hydratedCount = 0;
+  let anySuccess = false;
+  const totalTarget = Math.max(
+    POOL_TARGET_TOTAL,
+    (keepCached ? cachedTotal : 0) + phase1Tasks.length + phase2Tasks.length
+  );
+
+  // Phase 1: Quick initial hydration
+  await hydrateTasks(phase1Tasks, (key, card) => {
+    hydratedMap[key].push(card);
+    hydratedCount++;
+    anySuccess = true;
+  });
+
+  let snapshot = buildMergedSnapshot(hydratedMap, cached, keepCached, anySuccess);
+  if (anySuccess) {
+    await saveCachedCardPools(snapshot);
+  }
+  onProgress?.(snapshot, {
+    loaded: getPoolTotalCount(snapshot),
+    target: totalTarget,
+    syncing: phase2Tasks.length > 0,
+  });
+
+  // Phase 2: Background chunked top-up
+  for (let start = 0; start < phase2Tasks.length; start += CHECKPOINT_SIZE) {
+    const chunk = phase2Tasks.slice(start, start + CHECKPOINT_SIZE);
+    await hydrateTasks(chunk, (key, card) => {
+      hydratedMap[key].push(card);
+      hydratedCount++;
       anySuccess = true;
+    });
+
+    snapshot = buildMergedSnapshot(hydratedMap, cached, keepCached, anySuccess);
+    if (anySuccess) {
+      await saveCachedCardPools(snapshot);
+    }
+    const stillSyncing = start + CHECKPOINT_SIZE < phase2Tasks.length;
+    onProgress?.(snapshot, {
+      loaded: getPoolTotalCount(snapshot),
+      target: totalTarget,
+      syncing: stillSyncing,
+    });
+  }
+
+  if (hydratedCount === 0 && !anySuccess) {
+    onProgress?.(snapshot, {
+      loaded: getPoolTotalCount(snapshot),
+      target: getPoolTotalCount(snapshot),
+      syncing: false,
+    });
+  }
+
+  return snapshot;
+}
+
+export async function prefetchCardPools(
+  forceRefresh = false,
+  onProgress?: PoolProgressCallback
+): Promise<CardPools> {
+  if (activeSyncPromise && !forceRefresh) {
+    return activeSyncPromise;
+  }
+
+  const promise = runFullSync(forceRefresh, onProgress).finally(() => {
+    if (activeSyncPromise === promise) {
+      activeSyncPromise = null;
+    }
+  });
+  activeSyncPromise = promise;
+  return promise;
+}
+
+/**
+ * Silently fetches a fresh ~120-card batch across tiers and merges new unique
+ * cards into the existing pool (keeping newest up to each tier's cap).
+ */
+export async function replenishCardPools(
+  currentPools: CardPools,
+  onProgress?: PoolProgressCallback
+): Promise<CardPools> {
+  if (activeSyncPromise) {
+    return currentPools;
+  }
+
+  const promise = (async () => {
+    const globalSeen = new Set<string>();
+    for (const cfg of POOL_QUERIES) {
+      for (const c of currentPools[cfg.key]) {
+        globalSeen.add(c.id);
+      }
+    }
+
+    const tasks: HydrateTask[] = [];
+    for (const cfg of POOL_QUERIES) {
+      const ids = await fetchBriefIdsForConfig(cfg, cfg.replenishCount, globalSeen);
+      for (const id of ids) {
+        tasks.push({ key: cfg.key, id });
+      }
+    }
+
+    if (tasks.length === 0) return currentPools;
+
+    const hydratedMap: Record<CardPoolKey, PokemonCard[]> = {
+      commonUncommon: [],
+      uncommonRare: [],
+      rareHolo: [],
+      doubleRareEx: [],
+      illustrationUltra: [],
+      hyperSecret: [],
+    };
+    let anySuccess = false;
+
+    await hydrateTasks(tasks, (key, card) => {
+      hydratedMap[key].push(card);
+      anySuccess = true;
+    });
+
+    if (!anySuccess) return currentPools;
+
+    const merged = buildMergedSnapshot(hydratedMap, currentPools, true, true);
+    await saveCachedCardPools(merged);
+    onProgress?.(merged, {
+      loaded: getPoolTotalCount(merged),
+      target: getPoolTotalCount(merged),
+      syncing: false,
+    });
+    return merged;
+  })().finally(() => {
+    if (activeSyncPromise === promise) {
+      activeSyncPromise = null;
     }
   });
 
-  const merged = mergeWithFallback({
-    ...nextPools,
-    updatedAt: anySuccess ? Date.now() : cached?.updatedAt ?? 0,
-    source: anySuccess ? 'api' : cached?.source ?? 'fallback',
-  });
-
-  if (anySuccess) {
-    await saveCachedCardPools(merged);
-  }
-
-  return merged;
+  activeSyncPromise = promise;
+  return promise;
 }

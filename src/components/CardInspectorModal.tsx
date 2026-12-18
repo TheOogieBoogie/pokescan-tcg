@@ -1,13 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Calendar, Compass, Layers, ScanBarcode, Sparkles, X } from 'lucide-react';
+import {
+  Calendar,
+  Compass,
+  Heart,
+  Layers,
+  ScanBarcode,
+  Sparkles,
+  Star,
+  X,
+} from 'lucide-react';
 import { PACK_THEMES } from '../data/packThemes';
-import type { OwnedCard } from '../types/tcg';
+import type { OwnedCard, PullRecord } from '../types/tcg';
 import { RARITY_META } from '../utils/rarity';
 
 interface CardInspectorModalProps {
   entry: OwnedCard | null;
+  isFavorite: boolean;
+  isBuddy: boolean;
+  onToggleFavorite: (cardId: string) => void;
+  onToggleBuddy: (cardId: string) => void;
   onClose: () => void;
+}
+
+function formatPullSource(pull: PullRecord): string {
+  if (pull.packSource === 'mission') return '🏆 Daily Mission Reward';
+  if (pull.packSource === 'fusion') return '✨ Duplicate Fusion';
+  if (pull.packSource === 'quiz') return '🧠 Quiz Streak Bonus';
+  if (pull.itemLabel) return `${pull.itemLabel} · #${pull.barcode}`;
+  return `#${pull.barcode}`;
 }
 
 interface TiltState {
@@ -26,7 +47,14 @@ const DEFAULT_TILT: TiltState = {
   active: false,
 };
 
-export function CardInspectorModal({ entry, onClose }: CardInspectorModalProps) {
+export function CardInspectorModal({
+  entry,
+  isFavorite,
+  isBuddy,
+  onToggleFavorite,
+  onToggleBuddy,
+  onClose,
+}: CardInspectorModalProps) {
   const [tilt, setTilt] = useState<TiltState>(DEFAULT_TILT);
   const [gyroEnabled, setGyroEnabled] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -255,21 +283,58 @@ export function CardInspectorModal({ entry, onClose }: CardInspectorModalProps) 
                 )}
               </div>
 
-              {/* Type & HP pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(entry.card.types || []).map((type) => (
-                  <span
-                    key={type}
-                    className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-[11px] font-bold text-slate-200"
+              {/* Type, HP & Favorite / Buddy Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(entry.card.types || []).map((type) => (
+                    <span
+                      key={type}
+                      className="rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-[11px] font-bold text-slate-200"
+                    >
+                      {type}
+                    </span>
+                  ))}
+                  {entry.card.hp && (
+                    <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
+                      HP {entry.card.hp}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(entry.card.id)}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition active:scale-95 ${
+                      isFavorite
+                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-rose-400/40'
+                    }`}
                   >
-                    {type}
-                  </span>
-                ))}
-                {entry.card.hp && (
-                  <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">
-                    HP {entry.card.hp}
-                  </span>
-                )}
+                    <Heart
+                      className={`h-3.5 w-3.5 ${
+                        isFavorite ? 'fill-rose-400 text-rose-400' : ''
+                      }`}
+                    />
+                    {isFavorite ? 'Favorited' : 'Favorite'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleBuddy(entry.card.id)}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition active:scale-95 ${
+                      isBuddy
+                        ? 'border-amber-400/70 bg-amber-400/20 text-amber-200'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:border-amber-400/40'
+                    }`}
+                  >
+                    <Star
+                      className={`h-3.5 w-3.5 ${
+                        isBuddy ? 'fill-amber-400 text-amber-400' : ''
+                      }`}
+                    />
+                    {isBuddy ? 'Buddy' : 'Set Buddy'}
+                  </button>
+                </div>
               </div>
 
               {/* Pull Provenance */}
@@ -281,16 +346,18 @@ export function CardInspectorModal({ entry, onClose }: CardInspectorModalProps) 
                   {entry.pulls.slice(0, 4).map((pull, idx) => (
                     <div
                       key={`${pull.barcode}-${pull.pulledAt}-${idx}`}
-                      className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-xs"
                     >
-                      <div className="flex items-center gap-2 text-slate-300">
-                        <ScanBarcode className="h-3.5 w-3.5 text-amber-400" />
-                        <span className="font-mono font-semibold">{pull.barcode}</span>
-                        <span className="text-[10px] text-slate-500">
+                      <div className="flex min-w-0 items-center gap-2 text-slate-300">
+                        <ScanBarcode className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span className="truncate font-semibold">
+                          {formatPullSource(pull)}
+                        </span>
+                        <span className="hidden shrink-0 text-[10px] text-slate-500 sm:inline">
                           ({PACK_THEMES[pull.packTheme]?.name || pull.packTheme})
                         </span>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
                         <Calendar className="h-3 w-3" />
                         {new Date(pull.pulledAt).toLocaleDateString()}
                       </span>
